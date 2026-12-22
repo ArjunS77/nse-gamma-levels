@@ -39,6 +39,9 @@
       so its net bar can be small.</p>
     <p><strong>Zero gamma</strong> is the index level where total net GEX would change sign. It differs between Nearest and
       All expiries, because later expiries add gamma of their own.</p>
+    <p><strong>Net GEX meter</strong> ranks the latest net GEX against the same index's own recent trading days: 0 is the
+      lowest and 100 the highest. Negative gamma means larger moves are more likely, not that they will go up or down.
+      The zones are relative, so an index can be in a negative zone while its net GEX is still above zero.</p>
     <p>NSE does not publish what dealers hold at each strike. These figures use the common assumption that dealers are long
       calls and short puts, which can be wrong on any day. They are estimates for information, not investment advice.</p>
     <p>Data: NSE option chain. Not affiliated with NSE. The levels are also available as
@@ -79,7 +82,31 @@
         </div>
       </div>
 
-      <dl class="tiles"></dl>
+      <dl class="tiles levels"></dl>
+
+      <section class="chart-block meter">
+        <h3>Net GEX meter</h3>
+        <svg class="gauge" viewBox="-130 -112 260 134" role="img">
+          <!-- pathLength="100" makes these numbers percentiles: the length drawn, and minus the start. -->
+          <g fill="none" stroke-width="20">
+            <path class="extreme-negative" d="M-96 0A96 96 0 0 1 96 0" pathLength="100" stroke-dasharray="9.7 200" stroke-dashoffset="0"/>
+            <path class="negative" d="M-96 0A96 96 0 0 1 96 0" pathLength="100" stroke-dasharray="19.4 200" stroke-dashoffset="-10.3"/>
+            <path class="neutral" d="M-96 0A96 96 0 0 1 96 0" pathLength="100" stroke-dasharray="39.4 200" stroke-dashoffset="-30.3"/>
+            <path class="positive" d="M-96 0A96 96 0 0 1 96 0" pathLength="100" stroke-dasharray="19.4 200" stroke-dashoffset="-70.3"/>
+            <path class="extreme-positive" d="M-96 0A96 96 0 0 1 96 0" pathLength="100" stroke-dasharray="9.7 200" stroke-dashoffset="-90.3"/>
+          </g>
+          <g class="ticks">
+            <text x="-96" y="16" text-anchor="middle">0</text><text x="-109" y="-34" text-anchor="end">10</text>
+            <text x="-67" y="-91" text-anchor="end">30</text><text x="67" y="-91">70</text>
+            <text x="109" y="-34">90</text><text x="96" y="16" text-anchor="middle">100</text>
+          </g>
+          <g class="needle"><path d="M-4.500 0L-1 -80H1L4.500 0Z"/><circle r="8"/></g>
+        </svg>
+        <p class="meter-name"></p>
+        <p class="meter-text"></p>
+        <p class="meter-note muted"></p>
+        <dl class="tiles meter-facts"></dl>
+      </section>
 
       <section class="chart-block">
         <h3>Net GEX by strike</h3>

@@ -10,6 +10,11 @@
   --negative: #e76624; /* puts, negative gamma, net short */
   --flip: #00a888;
   --warning: #fbb315;
+  --zone-extreme-negative: #cf3341; /* the Net GEX meter's dial */
+  --zone-negative: #ef9a45;
+  --zone-neutral: #737c8c;
+  --zone-positive: #a5dba6;
+  --zone-extreme-positive: #249a50;
 }
 
 * { box-sizing: border-box; margin: 0; }
@@ -95,6 +100,29 @@ h3 { font-size: 1rem; }
 .chart.day { height: 240px; }
 .day-note { margin-top: 8px; }
 
+.meter { text-align: center; }
+.meter h3 { text-align: left; }
+.gauge { display: block; width: 100%; max-width: 340px; margin: 6px auto 4px; }
+.gauge .extreme-negative { stroke: var(--zone-extreme-negative); }
+.gauge .negative { stroke: var(--zone-negative); }
+.gauge .neutral { stroke: var(--zone-neutral); }
+.gauge .positive { stroke: var(--zone-positive); }
+.gauge .extreme-positive { stroke: var(--zone-extreme-positive); }
+.gauge .ticks { fill: var(--muted); font-size: 11px; }
+.gauge .needle { fill: var(--text); stroke: var(--card); stroke-width: 1.5; }
+.gauge.empty { opacity: 0.45; }
+.gauge.empty .needle { display: none; }
+.meter-name { font-size: 1.125rem; font-weight: 650; }
+.meter-name .box { display: inline-block; margin-right: 8px; }
+.meter-name .extreme-negative { background: var(--zone-extreme-negative); }
+.meter-name .negative { background: var(--zone-negative); }
+.meter-name .neutral { background: var(--zone-neutral); }
+.meter-name .positive { background: var(--zone-positive); }
+.meter-name .extreme-positive { background: var(--zone-extreme-positive); }
+.meter-text { font-size: 0.9375rem; color: #c4cad6; max-width: 46ch; margin: 2px auto 0; }
+.meter-note { max-width: 50ch; margin: 6px auto 0; }
+.tiles.meter-facts { grid-template-columns: repeat(4, auto); justify-content: space-between; text-align: left; margin: 18px 0 0; }
+
 details { margin-top: 10px; }
 summary { cursor: pointer; color: var(--muted); font-size: 0.875rem; padding: 8px 0; }
 .table-wrap { max-height: 320px; overflow: auto; }
@@ -127,7 +155,7 @@ footer a { color: var(--text); }
 @media (max-width: 560px) {
   body { padding: 16px 12px 40px; }
   .card { padding: 16px 14px; }
-  .tiles { grid-template-columns: repeat(2, 1fr); }
+  .tiles, .tiles.meter-facts { grid-template-columns: repeat(2, 1fr); justify-content: normal; }
   .regime { flex-wrap: wrap; }
   .regime > div:not(.regime-value) { flex: 1; }
   .regime-value { margin-left: 50px; width: 100%; text-align: left; }

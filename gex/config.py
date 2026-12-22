@@ -34,6 +34,7 @@ class Config:
     site_refresh_minutes: int
     site_stale_minutes: int
     site_strike_range_pct: float
+    meter_lookback_days: int
 
 
 def _path(value: str) -> Path:
@@ -48,6 +49,9 @@ def load_config(path: Path | None = None) -> Config:
     site = raw["site"]
     lots = dict(raw["lot_sizes"])
     use_nse = bool(lots.pop("use_nse", True))
+    lookback = int(raw["meter"]["lookback_days"])
+    if lookback < 2:
+        raise ValueError("config.toml: lookback_days must be 2 or more")
     return Config(
         symbols=[s.upper() for s in general["symbols"]],
         output_dir=_path(general["output_dir"]),
@@ -71,4 +75,5 @@ def load_config(path: Path | None = None) -> Config:
         site_refresh_minutes=int(site["refresh_minutes"]),
         site_stale_minutes=int(site["stale_minutes"]),
         site_strike_range_pct=float(site["strike_range_pct"]),
+        meter_lookback_days=lookback,
     )

@@ -1,11 +1,12 @@
-"""Builds the website that gets published: the site folder plus plain copies of the levels.
+"""Builds the website that gets published: the site folder, the Net GEX Meter and plain copies of the levels.
 
   latest.json   every level for both indices, without the per-strike detail
   latest.txt    the same as plain text
   index.html    the same as a table in the page itself, which app.js replaces with the full cards
 
-The publish workflow runs this each time, so all three always match site/data/latest.json. It uses
-only the standard library, so nothing has to be installed first.
+The publish workflow runs this each time, so all three always match site/data/latest.json, and a new
+meter lookback in config.toml shows up at once. It uses only the standard library, so nothing has to be
+installed first.
 """
 
 from __future__ import annotations
@@ -16,6 +17,9 @@ import json
 import shutil
 from datetime import date, datetime
 from pathlib import Path
+
+from gex import meter
+from gex.config import load_config
 
 ROOT = Path(__file__).resolve().parent
 MARKER = "<!-- levels -->"
@@ -53,6 +57,18 @@ def regime(view: dict) -> str:
     return "Positive gamma" if view["net_gex"] >= 0 else "Negative gamma"
 
 
+def percentile(reading: dict) -> str:
+    if reading["percentile"] is None:
+        return "none"
+    return f"{reading['percentile']}, based on {reading['days']} days (lookback {reading['lookback']})"
+
+
+def add_meters(latest: dict, history: meter.History, lookback: int) -> None:
+    for symbol, views in latest["indices"].items():
+        for name, view in views.items():
+            view["meter"] = meter.reading(history, symbol, name, view, lookback)
+
+
 def rows(view: dict) -> list[tuple[str, str]]:
     """Every level of one view, as (name, text)."""
     chain, expiry = datetime.fromisoformat(view["chain_time"]), day(date.fromisoformat(view["expiry"]))
@@ -63,6 +79,8 @@ def rows(view: dict) -> list[tuple[str, str]]:
         ("Spot", grouped(view["spot"], 2)),
         ("Regime", regime(view)),
         ("Net GEX per 1% move", crore(view["net_gex"])),
+        ("Net GEX meter", view["meter"]["name"]),
+        ("Net GEX percentile", percentile(view["meter"])),
         ("Call wall", level(view["call_wall"])),
         ("Put wall", level(view["put_wall"])),
         ("Max gamma strike", level(view["max_gamma"])),
@@ -82,6 +100,12 @@ def as_json(latest: dict) -> str:
             "spot": view["spot"],
             "regime": regime(view).lower(),
             "net_gex": view["net_gex"],
+            "net_gex_meter": {
+                "zone": view["meter"]["name"] if view["meter"]["zone"] else None,
+                "percentile": view["meter"]["percentile"],
+                "days_used": view["meter"]["days"],
+                "lookback_days": view["meter"]["lookback"],
+            },
             "call_gex": view["call_gex"],
             "put_gex": view["put_gex"],
             "call_wall": view["call_wall"],
@@ -134,13 +158,15 @@ def as_html(latest: dict) -> str:
     return "\n".join(cards)
 
 
-def build(source: Path, out: Path) -> None:
+def build(source: Path, out: Path, lookback: int) -> None:
     latest = json.loads((source / "data" / "latest.json").read_text(encoding="utf-8"))
+    add_meters(latest, meter.read_history(source / "data" / meter.HISTORY_FILE), lookback)
     page = (source / "index.html").read_text(encoding="utf-8")
     if page.count(MARKER) != 1:
         raise ValueError(f"index.html must contain {MARKER} exactly once")
     shutil.copytree(source, out, dirs_exist_ok=True)
     for name, text in (
+        ("data/latest.json", json.dumps(latest, separators=(",", ":"), allow_nan=False)),
         ("latest.json", as_json(latest)),
         ("latest.txt", as_text(latest)),
         ("index.html", page.replace(MARKER, as_html(latest))),
@@ -152,5 +178,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Build the website that gets published.")
     parser.add_argument("out", type=Path, nargs="?", default=ROOT / "_site", help="folder to write (default: _site)")
     folder = parser.parse_args().out
-    build(ROOT / "site", folder)
+    build(ROOT / "site", folder, load_config().meter_lookback_days)
     print(f"Built {folder}")

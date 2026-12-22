@@ -34,6 +34,9 @@ max_attempts = 4
 backoff_seconds = 2           # waits 2, 4, 8... seconds between attempts
 pause_seconds = 0.7           # gap between calls when fetching several expiries
 
+[meter]
+lookback_days = 90            # trading days the Net GEX Meter ranks today against, e.g. 60 or 120
+
 [site]
 refresh_minutes = 30          # how often the schedule runs; shown on the page
 stale_minutes = 45            # the page warns when data is older than this in market hours

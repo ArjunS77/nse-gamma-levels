@@ -101,21 +101,14 @@ function drawCard(card) {
   card.find(".regime-text").textContent = mood.text;
   card.find(".net-gex").textContent = `${L.signed(data.net_gex)} Cr`;
 
-  drawTiles(card, data);
+  drawLevels(card, data);
+  drawMeter(card, data);
   drawBars(card, data);
   drawDay(card);
 }
 
-function drawTiles(card, data) {
-  const tiles = [
-    ["Call wall", L.level(data.call_wall), L.distance(data.call_wall, data.spot, "None above spot"), POSITIVE],
-    ["Put wall", L.level(data.put_wall), L.distance(data.put_wall, data.spot, "None below spot"), NEGATIVE],
-    ["Zero gamma", L.level(data.flip), L.distance(data.flip, data.spot, "None within 10% of spot"), FLIP],
-    ["Max gamma strike", L.level(data.max_gamma), L.distance(data.max_gamma, data.spot, "Not available"), "diamond"],
-    ["Max pain", L.level(data.max_pain), L.distance(data.max_pain, data.spot)],
-    ["Put-call ratio", L.ratio(data.pcr_oi), "By open interest"],
-  ];
-  card.find(".tiles").replaceChildren(
+function fillTiles(list, tiles) {
+  list.replaceChildren(
     ...tiles.map(([name, value, note, key]) => {
       const tile = element("div");
       const label = element("dt", name);
@@ -128,6 +121,38 @@ function drawTiles(card, data) {
       return tile;
     }),
   );
+}
+
+function drawLevels(card, data) {
+  fillTiles(card.find(".levels"), [
+    ["Call wall", L.level(data.call_wall), L.distance(data.call_wall, data.spot, "None above spot"), POSITIVE],
+    ["Put wall", L.level(data.put_wall), L.distance(data.put_wall, data.spot, "None below spot"), NEGATIVE],
+    ["Zero gamma", L.level(data.flip), L.distance(data.flip, data.spot, "None within 10% of spot"), FLIP],
+    ["Max gamma strike", L.level(data.max_gamma), L.distance(data.max_gamma, data.spot, "Not available"), "diamond"],
+    ["Max pain", L.level(data.max_pain), L.distance(data.max_pain, data.spot)],
+    ["Put-call ratio", L.ratio(data.pcr_oi), "By open interest"],
+  ]);
+}
+
+function drawMeter(card, data) {
+  const { percentile, days, lookback, zone, name, text, note } = data.meter;
+  const known = percentile != null;
+  const gauge = card.find(".gauge");
+  gauge.classList.toggle("empty", !known);
+  gauge.setAttribute("aria-label", known ? `${name}: percentile ${percentile} on a dial from 0 to 100` : name);
+  // The dial's middle, 50, is straight up. Each percentile is 1.8 of its 180 degrees.
+  if (known) card.find(".needle").setAttribute("transform", `rotate(${(percentile - 50) * 1.8})`);
+  const title = card.find(".meter-name");
+  title.textContent = name;
+  if (known) title.prepend(element("i", "", `box ${zone}`));
+  card.find(".meter-text").textContent = text;
+  card.find(".meter-note").textContent = note;
+  fillTiles(card.find(".meter-facts"), [
+    ["Net GEX", `${L.signed(data.net_gex)} Cr`, "Per 1% move"],
+    ["Percentile", known ? String(percentile) : "–", "0 lowest, 100 highest"],
+    ["Lookback", `${lookback} days`, days < lookback ? `Based on ${days} day${days === 1 ? "" : "s"}` : "Trading days"],
+    ["Latest data", L.dayLabel(L.istParts(Date.parse(data.chain_time)).date, true), ""],
+  ]);
 }
 
 function refreshAges() {

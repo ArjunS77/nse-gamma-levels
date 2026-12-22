@@ -78,6 +78,8 @@ def test_latest_has_both_views_with_the_same_levels_as_the_calculator(config, ca
     assert combined["expiry_count"] == 2 and combined["call_gex"] > nearest["call_gex"]
     assert nearest["net_gex"] == pytest.approx(nearest["call_gex"] + nearest["put_gex"], abs=0.02)
     assert [row[0] for row in nearest["strikes"]] == [24900, 25000, 25100]  # 32000 is out of range
+    daily = (tmp_path / "net_gex_history.csv").read_text().splitlines()
+    assert len(daily) == 3 and f",{nearest['net_gex']},{combined['net_gex']}" in daily[2]
     assert latest["market"]["holidays"] == ["2026-12-25"]
     assert latest["participants"]["groups"]["FII"]["call_net"] == 505023 - 671523
 

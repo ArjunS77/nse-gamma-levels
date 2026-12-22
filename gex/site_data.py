@@ -2,6 +2,7 @@
 
   latest.json               the current view of each index, with GEX by strike
   history/YYYY-MM-DD.json   every snapshot's levels for one day
+  net_gex_history.csv       one net GEX value per index per day, for the Net GEX Meter
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import participants
+from . import meter, participants
 from .chain import ChainSnapshot
 from .clock import MarketCalendar, now_ist
 from .config import Config
@@ -155,6 +156,7 @@ def update(
             print(f"{symbol} failed: {error}")
             continue
         add_to_history(folder, symbol, views)
+        meter.record(folder / meter.HISTORY_FILE, symbol, views)
         latest["indices"].setdefault(symbol, {}).update(views)
         updated.append(symbol)
         near = views["nearest"]
