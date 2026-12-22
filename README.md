@@ -39,7 +39,16 @@ one when it is busy.
 
 ### Windows laptop
 
-Open PowerShell in this folder:
+First time only: get a permanent copy of the project, because the schedule runs from wherever it was
+turned on. In PowerShell:
+
+```
+git clone https://github.com/ArjunS77/nse-gamma-levels.git $HOME\nse-gamma-levels
+cd $HOME\nse-gamma-levels
+pip install -r requirements.txt
+```
+
+Then disable the GitHub workflow as above, and in that folder:
 
 ```
 powershell -ExecutionPolicy Bypass -File laptop\schedule.ps1 on
