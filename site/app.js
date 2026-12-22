@@ -46,7 +46,7 @@ async function load() {
     console.error(error);
     if (!latest) {
       const status = document.getElementById("market");
-      status.textContent = "The levels could not be loaded. Check your connection and reload the page.";
+      status.textContent = "The newest levels could not be loaded. Reload to try again. Check the update time below.";
     }
   }
   refreshAges();
@@ -55,6 +55,8 @@ async function load() {
 /* ---- Cards ---- */
 
 function render() {
+  // The page arrives with a plain table of the levels, which the full cards replace.
+  if (!cards.size) document.getElementById("cards").replaceChildren();
   for (const symbol of Object.keys(latest.indices)) {
     if (!cards.has(symbol)) cards.set(symbol, createCard(symbol));
     drawCard(cards.get(symbol));
@@ -150,16 +152,12 @@ function refreshAges() {
 /* ---- Net GEX by strike ---- */
 
 function levelMarks(data) {
-  const marks = [{ at: data.spot, name: "Spot", colours: [INK], solid: true }];
-  if (data.call_wall != null && data.call_wall === data.put_wall) {
-    // Only possible when spot is exactly on a strike.
-    marks.push({ at: data.call_wall, name: "Both walls", colours: [POSITIVE, NEGATIVE] });
-  } else {
-    if (data.call_wall != null) marks.push({ at: data.call_wall, name: "Call wall", colours: [POSITIVE] });
-    if (data.put_wall != null) marks.push({ at: data.put_wall, name: "Put wall", colours: [NEGATIVE] });
-  }
-  if (data.flip != null) marks.push({ at: data.flip, name: "Zero gamma", colours: [FLIP] });
-  return marks;
+  return [
+    { at: data.spot, name: "Spot", colour: INK, solid: true },
+    { at: data.call_wall, name: "Call wall", colour: POSITIVE },
+    { at: data.put_wall, name: "Put wall", colour: NEGATIVE },
+    { at: data.flip, name: "Zero gamma", colour: FLIP },
+  ].filter((mark) => mark.at != null);
 }
 
 /** Draws each level across the plot, with its name and value in the margin on the right. */
@@ -175,16 +173,12 @@ const levelLines = {
     marks.forEach((mark, index) => {
       const y = lineAt[index];
       ctx.lineWidth = mark.solid ? 2 : 1.75;
-      mark.colours.forEach((stroke, turn) => {
-        // Two colours share one line by alternating their dashes.
-        ctx.setLineDash(mark.solid ? [] : mark.colours.length > 1 ? [6, 6] : [6, 4]);
-        ctx.lineDashOffset = turn * 6;
-        ctx.strokeStyle = stroke;
-        ctx.beginPath();
-        ctx.moveTo(area.left, y);
-        ctx.lineTo(area.right, y);
-        ctx.stroke();
-      });
+      ctx.setLineDash(mark.solid ? [] : [6, 4]);
+      ctx.strokeStyle = mark.colour;
+      ctx.beginPath();
+      ctx.moveTo(area.left, y);
+      ctx.lineTo(area.right, y);
+      ctx.stroke();
       ctx.setLineDash([]);
       ctx.lineWidth = 1;
       ctx.strokeStyle = MUTED;
@@ -327,9 +321,8 @@ function drawDay(card) {
       datasets: [
         series("Spot", "spot", INK, { borderWidth: 2.5, tension: 0.2 }),
         series("Zero gamma", "flip", FLIP),
-        // The put wall is dashed with smaller dots, so both walls still show if they ever match.
         series("Put wall", "put_wall", NEGATIVE, { stepped: true, borderDash: [6, 5] }),
-        series("Call wall", "call_wall", POSITIVE, { stepped: true, borderWidth: 2.5, pointRadius: rows.length > 1 ? 3 : 7.5 }),
+        series("Call wall", "call_wall", POSITIVE, { stepped: true }),
       ],
     },
     options: {

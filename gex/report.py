@@ -13,7 +13,7 @@ from .levels import GexResult
 
 LEVEL_FIELDS = [
     "run_time", "chain_time", "symbol", "expiry", "spot", "net_gex_cr", "call_gex_cr", "put_gex_cr",
-    "call_wall", "call_wall_gex_cr", "put_wall", "put_wall_gex_cr",
+    "call_wall", "call_wall_net_gex_cr", "put_wall", "put_wall_net_gex_cr",
     "max_gamma_strike", "max_gamma_gex_cr", "gamma_flip", "max_pain",
     "pcr_oi", "pcr_volume", "lot_size", "risk_free_rate", "source",
 ]  # fmt: skip
@@ -67,8 +67,8 @@ def summary_table(results: list[GexResult]) -> str:
     add("  Puts", lambda r: _signed(r.levels.put_gex))
     add("Regime at spot", regime)
     rows.append(("", []))
-    add("Call wall", lambda r: f"{strike_text(r.levels.call_wall)} ({_signed(r.levels.call_wall_gex)})")
-    add("Put wall", lambda r: f"{strike_text(r.levels.put_wall)} ({_signed(r.levels.put_wall_gex)})")
+    add("Call wall", lambda r: f"{strike_text(r.levels.call_wall)} ({_signed(r.levels.call_wall_net_gex)})")
+    add("Put wall", lambda r: f"{strike_text(r.levels.put_wall)} ({_signed(r.levels.put_wall_net_gex)})")
     add("Max gamma strike", lambda r: f"{strike_text(r.levels.max_gamma)} ({r.levels.max_gamma_gex:,.0f})")
     add("Gamma flip", flip)
     add("Max pain", lambda r: f"{r.levels.max_pain:,.0f}")
@@ -140,9 +140,9 @@ def level_row(result: GexResult, run_time: datetime, rate: float) -> dict:
         "call_gex_cr": round(lv.call_gex, 2),
         "put_gex_cr": round(lv.put_gex, 2),
         "call_wall": "" if lv.call_wall is None else lv.call_wall,
-        "call_wall_gex_cr": round(lv.call_wall_gex, 2),
+        "call_wall_net_gex_cr": round(lv.call_wall_net_gex, 2),
         "put_wall": "" if lv.put_wall is None else lv.put_wall,
-        "put_wall_gex_cr": round(lv.put_wall_gex, 2),
+        "put_wall_net_gex_cr": round(lv.put_wall_net_gex, 2),
         "max_gamma_strike": "" if lv.max_gamma is None else lv.max_gamma,
         "max_gamma_gex_cr": round(lv.max_gamma_gex, 2),
         "gamma_flip": "" if lv.flip is None else round(lv.flip, 2),

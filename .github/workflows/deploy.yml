@@ -4,7 +4,7 @@ name: Publish site
 on:
   push:
     branches: [main]
-    paths: ["site/**", ".github/workflows/deploy.yml"]
+    paths: ["site/**", "build_site.py", ".github/workflows/deploy.yml"]
   workflow_dispatch:
   workflow_call:
 
@@ -28,9 +28,10 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: main   # not the commit that started the run, which predates the new data
+      - run: python3 build_site.py   # adds latest.json, latest.txt and the levels in index.html
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: site
+          path: _site
       - id: pages
         continue-on-error: true
         uses: actions/deploy-pages@v5

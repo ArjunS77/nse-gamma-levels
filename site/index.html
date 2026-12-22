@@ -8,6 +8,8 @@
   <meta name="theme-color" content="#0d1016">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23161a22'/%3E%3Cpath d='M16 6h10v5H16zM16 21h6v5h-6z' fill='%23338ced'/%3E%3Cpath d='M7 13.500h9v5H7z' fill='%23e76624'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
+  <link rel="alternate" type="application/json" href="latest.json">
+  <link rel="alternate" type="text/plain" href="latest.txt">
 </head>
 <body>
   <header class="page-head">
@@ -15,11 +17,14 @@
       <h1>NSE Gamma Levels</h1>
       <p class="muted">Where option hedging may slow or speed up NIFTY and BANKNIFTY</p>
     </div>
-    <p id="market" class="market" role="status">Loading…</p>
+    <p id="market" class="market" role="status">Updated every 30 minutes in market hours.</p>
   </header>
 
   <main>
-    <div id="cards" class="cards"></div>
+    <noscript><p class="alert">The charts and the warning for old data need JavaScript. Check the update time below.</p></noscript>
+    <div id="cards" class="cards">
+<!-- levels -->
+    </div>
     <section id="participants" class="card" hidden></section>
   </main>
 
@@ -28,13 +33,16 @@
     <p><strong>Net GEX</strong> estimates how much index dealers must trade to stay hedged after a 1% move, in Rs crore.
       <strong>Positive gamma</strong> means they trade against the move, which tends to hold the index in a range.
       <strong>Negative gamma</strong> means they trade with it, which tends to stretch moves.</p>
-    <p><strong>Call wall</strong> is the strike with the most call gamma at or above spot. <strong>Put wall</strong> is the
-      strike with the most put gamma at or below spot. <strong>Max gamma strike</strong> has the most call and put gamma
-      together, on either side of spot, so its net bar can be small. <strong>Zero gamma</strong> is the index level where
-      net GEX would change sign.</p>
+    <p>Net GEX at a strike is its call GEX minus its put GEX. <strong>Call wall</strong> is the strike with the largest
+      positive net GEX at or above spot. <strong>Put wall</strong> is the strike with the largest negative net GEX at or
+      below spot. <strong>Max gamma strike</strong> has the most call and put GEX added together, on either side of spot,
+      so its net bar can be small.</p>
+    <p><strong>Zero gamma</strong> is the index level where total net GEX would change sign. It differs between Nearest and
+      All expiries, because later expiries add gamma of their own.</p>
     <p>NSE does not publish what dealers hold at each strike. These figures use the common assumption that dealers are long
       calls and short puts, which can be wrong on any day. They are estimates for information, not investment advice.</p>
-    <p>Data: NSE option chain. Not affiliated with NSE.</p>
+    <p>Data: NSE option chain. Not affiliated with NSE. The levels are also available as
+      <a href="latest.json">latest.json</a> and <a href="latest.txt">latest.txt</a>.</p>
   </footer>
 
   <template id="card-template">
@@ -98,7 +106,6 @@
     </article>
   </template>
 
-  <noscript><p class="alert">This page needs JavaScript to show the levels.</p></noscript>
   <script src="vendor/chart.umd.min.js"></script>
   <script type="module" src="app.js"></script>
 </body>

@@ -6,7 +6,7 @@ minutes in market hours. The same code also runs as a command-line tool.
 The website is static files on GitHub Pages. There is no server and nothing to pay for.
 
 ```
-NSE option chain -> update_site.py -> site/data/*.json -> GitHub Pages
+NSE option chain -> update_site.py -> site/data/*.json -> build_site.py -> GitHub Pages
 ```
 
 Live site: <https://arjuns77.github.io/nse-gamma-levels/>
@@ -75,7 +75,18 @@ After an expiry's 15:30 close, "Nearest" moves to the next expiry.
 
 ## Data files
 
-| File | Contents |
+These are published with the site and rebuilt on every refresh. GitHub Pages can serve a copy up to 10
+minutes old, so check the time inside.
+
+| Address | Contents |
+|---|---|
+| <https://arjuns77.github.io/nse-gamma-levels/latest.json> | Every level for both indices |
+| <https://arjuns77.github.io/nse-gamma-levels/latest.txt> | The same as plain text |
+
+The home page's HTML also contains these levels, so they show without JavaScript. `build_site.py` makes
+all three from the first file below, when the site is published.
+
+| File in the repository | Contents |
 |---|---|
 | `site/data/latest.json` | Current levels and GEX by strike for each index |
 | `site/data/history/YYYY-MM-DD.json` | Every snapshot's levels for that day, kept permanently |
@@ -94,7 +105,8 @@ pip install -r requirements.txt
 | `python main.py --list-expiries` | Show the expiries NSE has |
 | `python main.py --loop` | Refresh every 5 minutes in market hours and log to `output/levels_log.csv` |
 | `python update_site.py --force` | Refresh the website's data on this computer only |
-| `python -m http.server 8765 --directory site` | View the site at <http://localhost:8765> |
+| `python build_site.py` | Build the published site into `_site/` |
+| `python -m http.server 8765 --directory _site` | View it at <http://localhost:8765> |
 | `python -m pytest` and `node --test tests/logic.test.mjs` | Run the tests |
 
 ### If NSE blocks the command-line tool
@@ -124,14 +136,16 @@ from the chain's own timestamp. It has a floor of 5 minutes so that it stays fin
 **Implied volatility** is NSE's. If NSE has none, it is solved from the last price, then taken from
 the other side (call or put) of the same strike, then interpolated from neighbouring strikes.
 
-**Call wall** is the strike with the largest call GEX at or above spot. **Put wall** is the strike with
-the largest put GEX at or below spot. They can only match if spot is exactly on a strike.
+**Net GEX at a strike** is its call GEX minus its put GEX. **Call wall** is the strike with the largest
+positive net GEX at or above spot. **Put wall** is the strike with the largest negative net GEX at or
+below spot. They can never be the same strike.
 
 **Max gamma strike** is the strike with the most call and put GEX added together in size, wherever it is.
-Close to expiry it is usually next to spot, and it often matches one of the walls.
+Close to expiry it is usually next to spot, where calls and puts can nearly cancel in the net figure.
 
 **Zero gamma** (gamma flip): total net GEX is recalculated at index levels from 10% below to 10% above
 spot, holding each option's IV and OI fixed. The flip is where it crosses zero, nearest to spot.
+"Nearest" and "All expiries" have different flips, because later expiries add gamma of their own.
 
 **Max pain** is the settlement strike that pays option holders the least.
 
@@ -148,6 +162,7 @@ Changing `refresh_minutes` only changes the wording on the page. The real times 
 | File | Role |
 |---|---|
 | `update_site.py`, `gex/site_data.py`, `gex/publish.py` | Website data, history, pushing to GitHub |
+| `build_site.py` | `latest.json`, `latest.txt` and the levels in the home page's HTML |
 | `gex/participants.py` | Participant-wise open interest |
 | `site/` | The web page. `logic.js` has the rules, `app.js` draws it, Chart.js is in `vendor/` |
 | `gex/nse_client.py`, `gex/csv_source.py`, `gex/loader.py`, `gex/reference.py` | Getting data |

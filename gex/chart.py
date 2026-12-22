@@ -52,8 +52,8 @@ def save_chart(result: GexResult, path: Path, range_pct: float) -> Path:
     )
     fig.text(0.07, 0.905, subtitle, fontsize=10.5, color=INK_SOFT)
     footnote = (
-        "Bars are calls minus puts. Call wall: most call GEX at or above spot. Put wall: most put GEX at or "
-        "below spot. Max gamma: most call and put GEX together, so its net bar can be small."
+        "Bars are calls minus puts. Call wall: tallest bar at or above spot. Put wall: deepest bar at or "
+        "below spot. Max gamma: most call and put GEX added together, so its bar can be small."
     )
     fig.text(0.07, 0.025, footnote, fontsize=9.5, color=INK_SOFT)
 

@@ -73,20 +73,29 @@ def test_walls_and_ratios(config):
     levels = run(rows, config).levels
     # The put wall is 98, not 95 with three times the open interest: gamma counts too.
     assert (levels.call_wall, levels.put_wall) == (104, 98)
-    assert levels.call_wall_gex > 0 > levels.put_wall_gex
+    assert levels.call_wall_net_gex > 0 > levels.put_wall_net_gex
     assert levels.pcr_oi == pytest.approx(1200 / 1400)
 
 
-def test_walls_stay_on_their_own_side_of_spot(config):
-    # 101 has the most call GEX and the most put GEX. Calls below spot and puts above are ignored.
-    rows = [(97, "CE", 5000, 20), (97, "PE", 300, 20), (99, "PE", 400, 20),
-            (101, "CE", 9000, 20), (101, "PE", 9000, 20), (103, "CE", 500, 20)]  # fmt: skip
+def test_walls_use_calls_minus_puts(config):
+    # 102 has the most call GEX and 98 the most put GEX, but there the two sides nearly cancel.
+    rows = [(96, "PE", 1000, 20), (98, "PE", 3000, 20), (98, "CE", 2900, 20),
+            (102, "CE", 3000, 20), (102, "PE", 2600, 20), (104, "CE", 2000, 20)]  # fmt: skip
     result = run(rows, config)
     levels, strikes = result.levels, result.strikes
-    assert strikes["put_gex"].idxmin() == 101  # the old rule would have put both walls here
-    assert (levels.put_wall, levels.call_wall, levels.max_gamma) == (99, 101, 101)
-    assert levels.put_wall < 100 < levels.call_wall
-    assert levels.max_gamma_gex == pytest.approx(strikes.loc[101, "call_gex"] - strikes.loc[101, "put_gex"])
+    assert (strikes["put_gex"].idxmin(), strikes["call_gex"].idxmax()) == (98, 102)
+    assert (levels.put_wall, levels.call_wall) == (96, 104)
+    assert levels.call_wall_net_gex == pytest.approx(strikes.loc[104, "net_gex"])
+    assert levels.put_wall_net_gex == pytest.approx(strikes.loc[96, "net_gex"])
+
+
+def test_walls_stay_on_their_own_side_of_spot(config):
+    # The largest positive net GEX is below spot and the largest negative is above. Neither is a wall.
+    rows = [(97, "PE", 500, 20), (99, "CE", 9000, 20), (99, "PE", 1000, 20),
+            (101, "CE", 1000, 20), (101, "PE", 9000, 20), (103, "CE", 500, 20)]  # fmt: skip
+    result = run(rows, config)
+    assert (result.strikes["net_gex"].idxmin(), result.strikes["net_gex"].idxmax()) == (101, 99)
+    assert (result.levels.put_wall, result.levels.call_wall) == (97, 103)
 
 
 def test_max_gamma_counts_calls_and_puts_together(config):
@@ -95,16 +104,20 @@ def test_max_gamma_counts_calls_and_puts_together(config):
     result = run(rows, config)
     assert result.strikes.loc[100, "net_gex"] == pytest.approx(0)
     assert result.levels.max_gamma == 100
+    both_sides = result.strikes.loc[100, "call_gex"] - result.strikes.loc[100, "put_gex"]
+    assert result.levels.max_gamma_gex == pytest.approx(both_sides)
 
 
-def test_a_strike_exactly_at_spot_can_be_both_walls(config):
-    levels = run([(100, "CE", 1000, 20), (100, "PE", 1000, 20)], config).levels
-    assert (levels.call_wall, levels.put_wall) == (100, 100)
+def test_a_strike_exactly_at_spot_is_one_wall_at_most(config):
+    rows = [(97, "PE", 300, 20), (100, "CE", 1000, 20), (100, "PE", 200, 20)]
+    levels = run(rows, config).levels
+    assert (levels.put_wall, levels.call_wall) == (97, 100)
 
 
-def test_no_wall_when_that_side_of_spot_is_empty(config):
-    levels = run([(103, "CE", 1000, 20), (103, "PE", 1000, 20)], config).levels
-    assert (levels.call_wall, levels.put_wall, levels.put_wall_gex) == (103, None, 0)
+def test_no_wall_when_no_strike_has_the_right_sign(config):
+    levels = run([(97, "CE", 500, 20), (103, "PE", 1000, 20)], config).levels
+    assert (levels.call_wall, levels.put_wall) == (None, None)
+    assert (levels.call_wall_net_gex, levels.put_wall_net_gex) == (0, 0)
 
 
 def test_flip_is_a_real_zero_between_put_and_call_strikes(config):
@@ -114,6 +127,18 @@ def test_flip_is_a_real_zero_between_put_and_call_strikes(config):
     below, at, above = total_gex(result.legs, [flip - 1, flip, flip + 1], config.risk_free_rate)
     assert below < 0 < above
     assert abs(at) < 1e-3 * abs(above)
+
+
+def test_later_expiries_move_the_flip(config):
+    # Why the site's Nearest and All expiries views show different zero gamma at the same spot.
+    later = date(2027, 1, 5)
+    near = snapshot([(97, "PE", 1000, 15), (103, "CE", 1000, 15)])
+    far = near.legs.assign(expiry=later, oi=[1000.0, 200.0])  # mostly puts
+    both = ChainSnapshot("TEST", 100.0, ASOF, pd.concat([near.legs, far], ignore_index=True), "test")
+    lots = {EXPIRY: 10, later: 10}
+    alone, combined = analyse(near, lots, config), analyse(both, lots, config)
+    assert combined.levels.flip > alone.levels.flip
+    assert total_gex(combined.legs, alone.levels.flip, config.risk_free_rate)[0] < 0
 
 
 def test_total_at_spot_matches_the_strike_sum(config):

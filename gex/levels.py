@@ -23,10 +23,10 @@ class Levels:
     net_gex: float  # Rs crore per 1% move in the index
     call_gex: float
     put_gex: float
-    call_wall: float | None  # largest call GEX at or above spot
-    call_wall_gex: float
-    put_wall: float | None  # largest put GEX at or below spot
-    put_wall_gex: float
+    call_wall: float | None  # largest positive net GEX at or above spot
+    call_wall_net_gex: float
+    put_wall: float | None  # largest negative net GEX at or below spot
+    put_wall_net_gex: float
     max_gamma: float | None  # most call and put GEX together, on either side of spot
     max_gamma_gex: float
     flip: float | None  # the zero crossing nearest to spot
@@ -65,17 +65,18 @@ def analyse(snapshot: ChainSnapshot, lot_sizes: dict[date, int], config: Config)
 
     flips = gamma_flips(legs, spot, rate, config.flip_range_pct, config.flip_step_pct)
     calls, puts = legs[legs["side"] == "CE"], legs[legs["side"] == "PE"]
-    call_wall, call_wall_gex = _largest(strikes.loc[strikes.index >= spot, "call_gex"])
-    put_wall, put_wall_gex = _largest(strikes.loc[strikes.index <= spot, "put_gex"])
+    net = strikes["net_gex"]
+    call_wall, call_wall_size = _largest(net[net.index >= spot])
+    put_wall, put_wall_size = _largest(-net[net.index <= spot])
     max_gamma, max_gamma_gex = _largest(strikes["call_gex"] - strikes["put_gex"])
     levels = Levels(
         net_gex=strikes["net_gex"].sum(),
         call_gex=strikes["call_gex"].sum(),
         put_gex=strikes["put_gex"].sum(),
         call_wall=call_wall,
-        call_wall_gex=call_wall_gex,
+        call_wall_net_gex=call_wall_size,
         put_wall=put_wall,
-        put_wall_gex=put_wall_gex,
+        put_wall_net_gex=0.0 - put_wall_size,
         max_gamma=max_gamma,
         max_gamma_gex=max_gamma_gex,
         flip=min(flips, key=lambda level: abs(level - spot)) if flips else None,
@@ -89,12 +90,10 @@ def analyse(snapshot: ChainSnapshot, lot_sizes: dict[date, int], config: Config)
 
 
 def _largest(gex: pd.Series) -> tuple[float | None, float]:
-    """The strike with the most GEX by size, and that GEX. None if no strike has any."""
-    size = gex.abs()
-    if size.empty or size.max() <= 0:
+    """The strike with the largest value above zero, and that value. None if there is no such strike."""
+    if gex.empty or gex.max() <= 0:
         return None, 0.0
-    strike = size.idxmax()
-    return float(strike), float(gex[strike])
+    return float(gex.idxmax()), float(gex.max())
 
 
 def leg_gex(legs: pd.DataFrame, spot: float, gamma) -> pd.Series:
