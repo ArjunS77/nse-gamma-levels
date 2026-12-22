@@ -11,8 +11,8 @@ NSE option chain -> update_site.py -> site/data/*.json -> build_site.py -> GitHu
 
 Live site: <https://arjuns77.github.io/nse-gamma-levels/>
 
-Updates are run by **GitHub Actions**. NSE answered GitHub's servers when this was set up in December
-2026. The laptop schedule is there as a fallback and is off unless you turn it on.
+Updates are run by a **Windows laptop**, with **GitHub Actions** as a backup. NSE refuses some of GitHub's
+servers and not others: on 23 December 2026 two test runs worked and the third got "HTTP 403".
 
 ## Set up your own copy
 
@@ -21,13 +21,14 @@ Needs a free GitHub account, [Git](https://git-scm.com) and Python 3.11 or newer
 1. Create a **public** repository on GitHub (free Pages needs public) and push this folder to it.
 2. In the repository, open **Settings > Pages** and set **Source** to **GitHub Actions**.
 3. Open **Actions > Update levels > Run workflow**. This fetches the levels and publishes the site.
-4. If that run fails with "HTTP 403" or a timeout, NSE is blocking GitHub's servers. Use the laptop
-   schedule below instead.
+4. Turn on the laptop schedule below too. Some GitHub runs will fail with "HTTP 403", because NSE blocks
+   some of GitHub's servers.
 
 ## Turn updates on and off
 
-Use one of these at a time. Both run at 9:15, 9:45 and so on to 15:15, then 15:30 IST, Monday to
-Friday. Both skip NSE holidays, using NSE's own list plus `extra_holidays` in `config.toml`.
+You can use either one or both. Both run at 9:15, 9:45 and so on to 15:15, then 15:30 IST, Monday to
+Friday. Both skip NSE holidays, using NSE's own list plus `extra_holidays` in `config.toml`. With both on,
+the same snapshot is never stored twice, and a refused GitHub run leaves the site as it was.
 
 ### GitHub Actions
 
@@ -48,7 +49,7 @@ cd $HOME\nse-gamma-levels
 pip install -r requirements.txt
 ```
 
-Then disable the GitHub workflow as above, and in that folder:
+Then, in that folder:
 
 ```
 powershell -ExecutionPolicy Bypass -File laptop\schedule.ps1 on
