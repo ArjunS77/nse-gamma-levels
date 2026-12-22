@@ -1,0 +1,126 @@
+:root {
+  color-scheme: dark;
+  --page: #0d1016;
+  --card: #161a22;
+  --raised: #1e232d;
+  --line: #2a303c;
+  --text: #eef0f4;
+  --muted: #9aa3b2;
+  --positive: #338ced; /* calls, positive gamma, net long */
+  --negative: #e76624; /* puts, negative gamma, net short */
+  --flip: #00a888;
+  --warning: #fbb315;
+}
+
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+
+body {
+  background: var(--page);
+  color: var(--text);
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 24px 20px 48px;
+}
+
+h1 { font-size: 1.5rem; line-height: 1.25; letter-spacing: -0.01em; }
+h2 { font-size: 1.25rem; line-height: 1.3; }
+h3 { font-size: 1rem; }
+.muted { color: var(--muted); font-size: 0.875rem; }
+.label { color: var(--muted); font-size: 0.8125rem; }
+
+.page-head { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+.market { font-size: 0.875rem; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+.market::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.market.open { color: var(--text); }
+.market.open::before { background: var(--flip); }
+
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 20px; margin-bottom: 20px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 20px; min-width: 0; }
+.card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; }
+
+.toggle { display: flex; background: var(--page); border-radius: 9px; padding: 3px; }
+.toggle button {
+  font: inherit; font-size: 0.875rem; color: var(--muted); background: none; border: 0; border-radius: 7px;
+  padding: 8px 12px; min-height: 38px; cursor: pointer;
+}
+.toggle button[aria-pressed="true"] { background: var(--raised); color: var(--text); font-weight: 600; }
+.toggle button:disabled { opacity: 0.45; cursor: not-allowed; }
+:focus-visible { outline: 2px solid var(--positive); outline-offset: 2px; }
+
+.spot-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 4px 16px; margin: 16px 0; }
+.spot { font-size: 2.25rem; line-height: 1.15; font-weight: 650; letter-spacing: -0.02em; }
+
+.alert {
+  border: 1px solid var(--warning); border-radius: 10px; padding: 10px 14px; margin-bottom: 16px;
+  background: rgb(251 179 21 / 0.1); font-size: 0.9375rem;
+}
+.alert::before { content: "⚠ "; color: var(--warning); }
+
+.regime { display: flex; align-items: center; gap: 14px; border-radius: 10px; padding: 12px 14px; background: var(--raised); }
+.regime-icon { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-size: 1.125rem; font-weight: 700; color: #fff; }
+.regime.positive .regime-icon { background: var(--positive); }
+.regime.negative .regime-icon { background: var(--negative); color: #14100d; }
+.regime.positive { background: rgb(51 140 237 / 0.14); }
+.regime.negative { background: rgb(231 102 36 / 0.16); }
+.regime-name { font-weight: 650; }
+.regime-text { font-size: 0.875rem; color: #c4cad6; }
+
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px 12px; margin: 20px 0 24px; }
+.tiles dt { color: var(--muted); font-size: 0.8125rem; display: flex; align-items: center; gap: 6px; }
+.tiles dt i { width: 10px; height: 3px; border-radius: 2px; }
+.tiles dd { margin: 0; }
+.tiles .value { font-size: 1.25rem; font-weight: 650; line-height: 1.35; }
+.tiles .note { font-size: 0.8125rem; color: var(--muted); }
+
+.chart-block { border-top: 1px solid var(--line); padding-top: 18px; margin-top: 18px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--muted); font-size: 0.8125rem; margin: 4px 0 10px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.box { width: 10px; height: 10px; border-radius: 3px; }
+.box.positive { background: var(--positive); }
+.box.negative { background: var(--negative); }
+.line { width: 18px; height: 0; border-top: 2px solid; }
+.spot-key { border-color: var(--text); }
+.call-key { border-color: var(--positive); }
+.put-key { border-color: var(--negative); border-top-style: dashed; }
+.flip-key { border-color: var(--flip); }
+.chart { position: relative; width: 100%; }
+.chart.bars { height: 500px; }
+.chart.day { height: 240px; }
+.day-note { margin-top: 8px; }
+
+details { margin-top: 10px; }
+summary { cursor: pointer; color: var(--muted); font-size: 0.875rem; padding: 8px 0; }
+.table-wrap { max-height: 320px; overflow: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+th, td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--line); }
+thead th { color: var(--muted); font-weight: 500; position: sticky; top: 0; background: var(--card); }
+th:first-child { text-align: left; }
+tbody th { font-weight: 500; }
+
+#participants p { margin-top: 4px; }
+.holders { margin-top: 14px; }
+.holders th, .holders td { padding: 10px 8px; vertical-align: middle; }
+.holders .who small { display: block; color: var(--muted); font-weight: 400; }
+.holders td { width: 36%; }
+.holding { display: block; }
+.track { display: block; position: relative; height: 8px; margin-top: 6px; background: linear-gradient(var(--muted), var(--muted)) center / 1px 100% no-repeat; }
+.track i { position: absolute; top: 0; height: 100%; }
+.track .long { left: calc(50% + 1px); background: var(--positive); border-radius: 0 4px 4px 0; }
+.track .short { right: calc(50% + 1px); background: var(--negative); border-radius: 4px 0 0 4px; }
+
+footer { margin-top: 28px; max-width: 76ch; }
+footer h2 { font-size: 1rem; color: var(--text); }
+footer p { margin-top: 8px; }
+footer strong { color: var(--text); font-weight: 600; }
+
+@media (max-width: 560px) {
+  body { padding: 16px 12px 40px; }
+  .card { padding: 16px 14px; }
+  .tiles { grid-template-columns: repeat(2, 1fr); }
+  .toggle { width: 100%; }
+  .toggle button { flex: 1; min-height: 44px; }
+  .chart.bars { height: 460px; }
+  .holders th, .holders td { padding: 10px 4px; }
+}

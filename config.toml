@@ -1,0 +1,40 @@
+# Settings for the GEX calculator. Command-line options override these.
+
+[general]
+symbols = ["NIFTY", "BANKNIFTY"]
+output_dir = "output"
+manual_csv_dir = "data/manual_csv"   # put CSVs downloaded from the NSE website here
+cache_dir = "data/cache"             # lot sizes and holidays, refreshed once a day
+
+[model]
+risk_free_rate = 0.065        # annual, continuously compounded
+min_minutes_to_expiry = 5     # floor on time to expiry, so gamma stays finite on expiry day
+flip_range_pct = 10           # search for the gamma flip within +/- this % of spot
+flip_step_pct = 0.1           # spacing of the hypothetical spot prices
+
+[lot_sizes]
+use_nse = true                # read current lot sizes from NSE; the values below are the backup
+NIFTY = 65
+BANKNIFTY = 30
+
+[market]
+open = "09:15"
+close = "15:30"
+extra_holidays = []           # e.g. ["2027-01-26"]; added to the holiday list from NSE
+
+[loop]
+interval_minutes = 5
+
+[chart]
+range_pct = 4                 # strikes shown either side of spot; widened to fit the walls
+
+[nse]
+timeout_seconds = 20
+max_attempts = 4
+backoff_seconds = 2           # waits 2, 4, 8... seconds between attempts
+pause_seconds = 0.7           # gap between calls when fetching several expiries
+
+[site]
+refresh_minutes = 30          # how often the schedule runs; shown on the page
+stale_minutes = 45            # the page warns when data is older than this in market hours
+strike_range_pct = 4          # strikes sent to the page either side of spot

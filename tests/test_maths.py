@@ -1,0 +1,120 @@
+"""Black-Scholes, GEX, and the levels, checked against hand-worked or independent values."""
+
+import math
+from datetime import date, datetime
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from gex import blackscholes as bs
+from gex.chain import LEG_COLUMNS, ChainSnapshot
+from gex.clock import IST, years_to_expiry
+from gex.levels import analyse, total_gex
+
+EXPIRY = date(2026, 12, 29)
+ASOF = datetime(2026, 12, 22, 15, 30, tzinfo=IST)
+
+
+def snapshot(rows, spot=100.0, asof=ASOF):
+    """rows: (strike, side, oi, iv percent[, ltp])"""
+    legs = [(EXPIRY, float(k), s, float(oi), 0.0, 1.0, float(p[0]) if p else 0.0, float(iv))
+            for k, s, oi, iv, *p in rows]  # fmt: skip
+    return ChainSnapshot("TEST", spot, asof, pd.DataFrame(legs, columns=LEG_COLUMNS), "test")
+
+
+def run(rows, config, **kwargs):
+    return analyse(snapshot(rows, **kwargs), {EXPIRY: 10}, config)
+
+
+def test_textbook_values():
+    # Hull, Options, Futures and Other Derivatives: S=49, K=50, r=5%, vol=20%, T=20 weeks
+    years = 20 / 52
+    assert bs.gamma(49, 50, years, 0.05, 0.2) == pytest.approx(0.066, abs=0.0005)
+    assert bs.price(49, 50, years, 0.05, 0.2, 1) == pytest.approx(2.40, abs=0.005)
+
+
+def test_gamma_matches_second_derivative_of_price():
+    strikes = np.array([24000.0, 25000.0, 25500.0, 26500.0])
+    up, mid, down = (bs.price(s, strikes, 7 / 365, 0.065, 0.12, 1) for s in (25501, 25500, 25499))
+    assert bs.gamma(25500, strikes, 7 / 365, 0.065, 0.12) == pytest.approx(up - 2 * mid + down, rel=1e-3)
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+def test_implied_vol_recovers_the_input(sign):
+    strikes = np.array([24500.0, 25500.0, 26500.0])
+    prices = bs.price(25500, strikes, 7 / 365, 0.065, 0.14, sign)
+    assert bs.implied_vol(prices, 25500, strikes, 7 / 365, 0.065, sign) == pytest.approx(0.14, abs=1e-6)
+
+
+def test_implied_vol_is_nan_below_intrinsic():
+    assert math.isnan(bs.implied_vol(400, 25500, 25000, 7 / 365, 0.065, 1))
+
+
+def test_time_to_expiry_runs_to_1530_ist():
+    assert years_to_expiry(EXPIRY, ASOF) == pytest.approx(7 / 365)
+    assert years_to_expiry(EXPIRY, datetime(2026, 12, 29, 9, 30, tzinfo=IST)) == pytest.approx(0.25 / 365)
+    assert years_to_expiry(EXPIRY, datetime(2026, 12, 29, 15, 29, tzinfo=IST), 5) == pytest.approx(5 / 525600)
+
+
+def test_gex_formula_and_signs(config):
+    result = run([(100, "CE", 2000, 20), (100, "PE", 500, 20)], config)
+    vol, years = 0.20, 7 / 365
+    d1 = (config.risk_free_rate + vol**2 / 2) * years / (vol * math.sqrt(years))
+    gamma = math.exp(-d1 * d1 / 2) / math.sqrt(2 * math.pi) / (100 * vol * math.sqrt(years))
+    per_contract = 100**2 * gamma * 10 * 0.01 / 1e7
+    assert result.levels.call_gex == pytest.approx(2000 * per_contract)
+    assert result.levels.put_gex == pytest.approx(-500 * per_contract)
+    assert result.levels.net_gex == pytest.approx(1500 * per_contract)
+
+
+def test_walls_and_ratios(config):
+    rows = [(95, "PE", 900, 20), (98, "PE", 300, 20), (102, "CE", 400, 20), (104, "CE", 1000, 20)]
+    levels = run(rows, config).levels
+    # The put wall is 98, not 95 with three times the open interest: gamma counts too.
+    assert (levels.call_wall, levels.put_wall) == (104, 98)
+    assert levels.call_wall_gex > 0 > levels.put_wall_gex
+    assert levels.pcr_oi == pytest.approx(1200 / 1400)
+
+
+def test_flip_is_a_real_zero_between_put_and_call_strikes(config):
+    result = run([(97, "PE", 1000, 15), (103, "CE", 1000, 15)], config)
+    flip = result.levels.flip
+    assert 97 < flip < 103
+    below, at, above = total_gex(result.legs, [flip - 1, flip, flip + 1], config.risk_free_rate)
+    assert below < 0 < above
+    assert abs(at) < 1e-3 * abs(above)
+
+
+def test_total_at_spot_matches_the_strike_sum(config):
+    result = run([(97, "PE", 1000, 15), (103, "CE", 700, 18)], config)
+    assert total_gex(result.legs, 100, config.risk_free_rate)[0] == pytest.approx(result.levels.net_gex)
+
+
+def test_no_flip_when_only_calls_have_open_interest(config):
+    assert run([(100, "CE", 1000, 15), (100, "PE", 0, 15)], config).levels.flip is None
+
+
+def test_max_pain_by_hand(config):
+    rows = [(90, "CE", 100, 20), (100, "CE", 10, 20), (100, "PE", 10, 20), (105, "PE", 300, 20)]
+    # Paid to holders if the index settles at:
+    #   90: puts 100 + 4500 = 4600;  100: calls 1000 + puts 1500 = 2500;  105: calls 1500 + 50 = 1550
+    assert run(rows, config).levels.max_pain == 105
+
+
+def test_iv_fallback_order(config):
+    price = float(bs.price(100, 101, 7 / 365, config.risk_free_rate, 0.25, 1))
+    rows = [
+        (99, "CE", 10, 20), (99, "PE", 10, 0),  # no price: use the call's IV
+        (100, "CE", 10, 0), (100, "PE", 10, 0),  # nothing at this strike: interpolate
+        (101, "CE", 10, 0, price), (101, "PE", 10, 30),  # solve from last price
+    ]  # fmt: skip
+    legs = run(rows, config).legs.set_index(["strike", "side"])
+    assert legs["iv_source"].to_dict() == {
+        (99, "CE"): "nse", (99, "PE"): "other side",
+        (100, "CE"): "interpolated", (100, "PE"): "interpolated",
+        (101, "CE"): "last price", (101, "PE"): "nse",
+    }  # fmt: skip
+    assert legs.loc[(99, "PE"), "iv"] == pytest.approx(0.20)
+    assert legs.loc[(101, "CE"), "iv"] == pytest.approx(0.25, abs=1e-5)
+    assert 0.20 < legs.loc[(100, "CE"), "iv"] < 0.28

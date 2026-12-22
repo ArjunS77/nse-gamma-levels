@@ -1,0 +1,181 @@
+"""Builds the JSON files the website reads. The maths all lives in levels.py.
+
+  latest.json               the current view of each index, with GEX by strike
+  history/YYYY-MM-DD.json   every snapshot's levels for one day
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import time
+from datetime import datetime
+from pathlib import Path
+
+import pandas as pd
+
+from . import participants
+from .chain import ChainSnapshot
+from .clock import MarketCalendar, now_ist
+from .config import Config
+from .csv_source import CSVError
+from .levels import GexResult, analyse
+from .loader import choose_expiries
+from .nse_client import NSEClient, NSEError
+from .reference import lot_sizes_for
+
+VIEWS = ("nearest", "all")
+HISTORY_FIELDS = [
+    "chain_time", "expiry", "spot", "net_gex", "call_gex", "put_gex", "call_wall", "put_wall",
+    "flip", "max_pain", "pcr_oi", "pcr_volume",
+]  # fmt: skip
+
+
+def _number(value, digits: int = 2) -> float | None:
+    if value is None or not math.isfinite(value):
+        return None
+    rounded = round(float(value), digits)
+    return int(rounded) if rounded.is_integer() else rounded
+
+
+def make_view(result: GexResult, config: Config) -> dict:
+    """Everything the page shows for one index and one choice of expiry."""
+    snap, lv = result.snapshot, result.levels
+    margin = config.site_strike_range_pct / 100
+    marked = [snap.spot, lv.call_wall, lv.put_wall, *([lv.flip] if lv.flip else [])]
+    low = min(snap.spot * (1 - margin), *marked)
+    high = max(snap.spot * (1 + margin), *marked)
+    shown = result.strikes.loc[low:high]
+    return {
+        "chain_time": snap.asof.isoformat(),
+        "expiry": snap.expiries[0].isoformat(),
+        "expiry_count": len(snap.expiries),
+        "spot": _number(snap.spot),
+        "net_gex": _number(lv.net_gex),
+        "call_gex": _number(lv.call_gex),
+        "put_gex": _number(lv.put_gex),
+        "call_wall": _number(lv.call_wall),
+        "call_wall_gex": _number(lv.call_wall_gex),
+        "put_wall": _number(lv.put_wall),
+        "put_wall_gex": _number(lv.put_wall_gex),
+        "flip": _number(lv.flip),
+        "all_flips": [_number(level) for level in lv.all_flips],
+        "max_pain": _number(lv.max_pain),
+        "pcr_oi": _number(lv.pcr_oi, 3),
+        "pcr_volume": _number(lv.pcr_volume, 3),
+        "lot_sizes": sorted(set(result.lot_sizes.values())),
+        "strikes": [
+            [_number(strike), _number(row.call_gex), _number(row.put_gex)]
+            for strike, row in shown.iterrows()
+        ],
+    }
+
+
+def fetch_views(symbol: str, config: Config, client: NSEClient, now=now_ist) -> dict[str, dict]:
+    """The nearest-expiry view, plus all expiries combined if NSE returns every one."""
+    expiries = choose_expiries(client.expiries(symbol), "all", now())
+    lots, warning = lot_sizes_for(config, client, symbol, expiries)
+    if warning:
+        print(f"{symbol}: {warning}")
+    nearest = client.chain(symbol, expiries[:1])
+    views = {"nearest": make_view(analyse(nearest, {expiries[0]: lots[expiries[0]]}, config), config)}
+    try:
+        legs = [nearest.legs]
+        if len(expiries) > 1:
+            legs.append(client.chain(symbol, expiries[1:]).legs)
+        # Both views use the nearest expiry's spot and time, so they always agree.
+        combined = ChainSnapshot(
+            symbol, nearest.spot, nearest.asof, pd.concat(legs, ignore_index=True), nearest.source
+        )
+        views["all"] = make_view(analyse(combined, lots, config), config)
+    except NSEError as error:
+        print(f"{symbol}: the all-expiries view was not updated ({error})")
+    return views
+
+
+def read_json(path: Path, default):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return default
+
+
+def write_json(path: Path, data) -> None:
+    """Write to a temporary file first, so a crash cannot leave half a file behind."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(data, separators=(",", ":"), allow_nan=False), encoding="utf-8")
+    temporary.replace(path)
+
+
+def add_to_history(folder: Path, symbol: str, views: dict[str, dict]) -> str:
+    """Record this snapshot in its day's file. The same chain time is never stored twice."""
+    day = views["nearest"]["chain_time"][:10]
+    path = folder / "history" / f"{day}.json"
+    data = read_json(path, {"date": day, "indices": {}})
+    for name, view in views.items():
+        rows = data["indices"].setdefault(symbol, {}).setdefault(name, [])
+        rows[:] = [row for row in rows if row["chain_time"] != view["chain_time"]]
+        rows.append({field: view[field] for field in HISTORY_FIELDS})
+        rows.sort(key=lambda row: row["chain_time"])
+    write_json(path, data)
+    return day
+
+
+def should_run(calendar: MarketCalendar, moment: datetime) -> bool:
+    """On trading days from the open until 18:00, which leaves room for a late last run."""
+    return calendar.is_trading_day(moment.date()) and calendar.open <= moment.time() and moment.hour < 18
+
+
+def update(
+    config: Config, client: NSEClient, calendar: MarketCalendar, folder: Path,
+    now=now_ist, sleep=time.sleep, patience: int = 5,
+) -> list[str]:  # fmt: skip
+    """Fetch every index and rewrite the JSON. Returns the symbols that were updated.
+
+    Just after the open NSE can still be showing the previous day's chain. In that case
+    this waits a minute and tries again, up to `patience` times, before giving up.
+    An index that fails keeps its previous numbers, which the page will mark as old.
+    """
+    latest_path = folder / "latest.json"
+    latest = read_json(latest_path, {"indices": {}})
+    updated = []
+    for symbol in config.symbols:
+        try:
+            views = fetch_views(symbol, config, client, now)
+            while calendar.is_open(now()) and _day(views) != now().date().isoformat() and patience > 0:
+                print(f"{symbol}: NSE is still showing {_day(views)}. Trying again in a minute.")
+                patience -= 1
+                sleep(60)
+                views = fetch_views(symbol, config, client, now)
+        except (NSEError, CSVError, ValueError) as error:
+            print(f"{symbol} failed: {error}")
+            continue
+        add_to_history(folder, symbol, views)
+        latest["indices"].setdefault(symbol, {}).update(views)
+        updated.append(symbol)
+        near = views["nearest"]
+        print(
+            f"{symbol}: {near['chain_time'][:16]} spot {near['spot']} net GEX {near['net_gex']} Cr, "
+            f"walls {near['call_wall']}/{near['put_wall']}, flip {near['flip']}"
+        )
+    if not updated:
+        return []
+    latest.update(
+        generated_at=now().isoformat(timespec="seconds"),
+        history_date=max(_day(views) for views in latest["indices"].values()),
+        refresh_minutes=config.site_refresh_minutes,
+        stale_minutes=config.site_stale_minutes,
+        market={
+            "open": f"{calendar.open:%H:%M}",
+            "close": f"{calendar.close:%H:%M}",
+            "holidays": sorted(day.isoformat() for day in calendar.holidays),
+        },
+        participants=participants.latest(client, calendar, now(), latest.get("participants")),
+    )
+    write_json(latest_path, latest)
+    return updated
+
+
+def _day(views: dict[str, dict]) -> str:
+    return views["nearest"]["chain_time"][:10]

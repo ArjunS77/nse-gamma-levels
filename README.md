@@ -1,0 +1,143 @@
+# NSE gamma levels
+
+A free website that shows gamma exposure (GEX) levels for NIFTY and BANKNIFTY, refreshed every 30
+minutes in market hours. The same code also runs as a command-line tool.
+
+The website is static files on GitHub Pages. There is no server and nothing to pay for.
+
+```
+NSE option chain -> update_site.py -> site/data/*.json -> GitHub Pages
+```
+
+Live site: <https://arjuns77.github.io/nse-gamma-levels/>
+
+## Set up your own copy
+
+Needs a free GitHub account, [Git](https://git-scm.com) and Python 3.11 or newer.
+
+1. Create a **public** repository on GitHub (free Pages needs public) and push this folder to it.
+2. In the repository, open **Settings > Pages** and set **Source** to **GitHub Actions**.
+3. Open **Actions > Update levels > Run workflow**. This fetches the levels and publishes the site.
+4. If that run fails with "HTTP 403" or a timeout, NSE is blocking GitHub's servers. Use the laptop
+   schedule below instead.
+
+## Turn updates on and off
+
+Use one of these at a time. Both run at 9:15, 9:45 and so on to 15:15, then 15:30 IST, Monday to
+Friday. Both skip NSE holidays, using NSE's own list plus `extra_holidays` in `config.toml`.
+
+### GitHub Actions
+
+On GitHub, open **Actions > Update levels**, then **...** at the top right, and choose **Disable
+workflow** or **Enable workflow**. **Run workflow** updates the site straight away at any time.
+
+GitHub starts scheduled jobs when it has capacity, often several minutes late, and sometimes skips
+one when it is busy.
+
+### Windows laptop
+
+Open PowerShell in this folder:
+
+```
+powershell -ExecutionPolicy Bypass -File laptop\schedule.ps1 on
+powershell -ExecutionPolicy Bypass -File laptop\schedule.ps1 off
+powershell -ExecutionPolicy Bypass -File laptop\schedule.ps1 status
+powershell -ExecutionPolicy Bypass -File laptop\schedule.ps1 run
+```
+
+`run` updates once now. The laptop must be on, awake, online and signed in to Windows. If it was
+asleep at an update time, it catches up when it wakes. Messages go to `output\site_update.log`.
+
+## What the site shows
+
+- **Spot** and the time of NSE's data. A warning appears if the data is more than 45 minutes old in
+  market hours, or if updates stopped before the previous close.
+- **Regime**: positive gamma (hedging tends to dampen moves) or negative gamma (tends to amplify them).
+- **Call wall, put wall, zero gamma, net GEX, max pain, put-call ratio.**
+- **Net GEX by strike**, and how the levels moved through the day.
+- **Nearest / All expiries.** BANKNIFTY has no weekly options, so its nearest expiry is monthly.
+- **Who holds index options**: NSE's daily participant-wise open interest. This is end-of-day context
+  for all index options together. It is not per strike and is not used in the levels.
+
+After an expiry's 15:30 close, "Nearest" moves to the next expiry.
+
+## Data files
+
+| File | Contents |
+|---|---|
+| `site/data/latest.json` | Current levels and GEX by strike for each index |
+| `site/data/history/YYYY-MM-DD.json` | Every snapshot's levels for that day, kept permanently |
+
+## Command line
+
+```
+pip install -r requirements.txt
+```
+
+| Command | What it does |
+|---|---|
+| `python main.py` | NIFTY and BANKNIFTY, nearest expiry: table, CSV and chart in `output/` |
+| `python main.py --symbol NIFTY --expiry 05-Jan-2027` | One index, a chosen expiry |
+| `python main.py --expiry all` | All expiries added together |
+| `python main.py --list-expiries` | Show the expiries NSE has |
+| `python main.py --loop` | Refresh every 5 minutes in market hours and log to `output/levels_log.csv` |
+| `python update_site.py --force` | Refresh the website's data on this computer only |
+| `python -m http.server 8765 --directory site` | View the site at <http://localhost:8765> |
+| `python -m pytest` and `node --test tests/logic.test.mjs` | Run the tests |
+
+### If NSE blocks the command-line tool
+
+It retries 4 times, then looks in `data/manual_csv/` for a CSV you downloaded:
+
+1. Open <https://www.nseindia.com/option-chain>. (It may move you to nseindia.in, also NSE's own site.)
+2. On the **Equity Stock** tab, under **View Options Contracts for**, choose NIFTY or BANKNIFTY.
+3. Choose the **Expiry Date** and wait for the table to reload. Leave **Strike Price** on "Select".
+4. Note the **Underlying Index** value and the **As on** time above the table. The CSV has neither.
+5. Click **Download (.csv)**, move the file to `data/manual_csv/` and keep its name.
+6. Run:
+
+```
+python main.py --symbol NIFTY --csv "data/manual_csv/option-chain-ED-NIFTY-29-Dec-2026.csv" --spot 25465.20 --asof "2026-12-22 15:30"
+```
+
+## How the numbers are worked out
+
+**GEX per strike** = spot² x gamma x open interest x lot size x 0.01, in Rs crore. Calls count as
+positive, puts as negative. It is the value of index that dealers would need to trade to stay hedged
+after a 1% move. NSE reports open interest in contracts, hence the lot size.
+
+**Gamma** is Black-Scholes with a 6.5% rate and calendar time to 15:30 IST on expiry day, measured
+from the chain's own timestamp. It has a floor of 5 minutes so that it stays finite at expiry.
+
+**Implied volatility** is NSE's. If NSE has none, it is solved from the last price, then taken from
+the other side (call or put) of the same strike, then interpolated from neighbouring strikes.
+
+**Call wall / put wall** are the strikes with the largest call GEX and largest put GEX. Close to
+expiry both can be the same at-the-money strike.
+
+**Zero gamma** (gamma flip): total net GEX is recalculated at index levels from 10% below to 10% above
+spot, holding each option's IV and OI fixed. The flip is where it crosses zero, nearest to spot.
+
+**Max pain** is the settlement strike that pays option holders the least.
+
+**Limits.** NSE does not publish what dealers hold at each strike. The usual convention assumes they
+are long calls and short puts, which may be wrong on a given day. Treat the levels as estimates, not
+signals or investment advice.
+
+## Settings and code
+
+`config.toml` holds the rate, backup lot sizes, extra holidays, and the site's refresh and stale times.
+Changing `refresh_minutes` only changes the wording on the page. The real times are in
+`.github/workflows/update.yml` and `laptop/schedule.ps1`.
+
+| File | Role |
+|---|---|
+| `update_site.py`, `gex/site_data.py`, `gex/publish.py` | Website data, history, pushing to GitHub |
+| `gex/participants.py` | Participant-wise open interest |
+| `site/` | The web page. `logic.js` has the rules, `app.js` draws it, Chart.js is in `vendor/` |
+| `gex/nse_client.py`, `gex/csv_source.py`, `gex/loader.py`, `gex/reference.py` | Getting data |
+| `gex/blackscholes.py`, `gex/levels.py` | The maths |
+| `main.py`, `gex/report.py`, `gex/chart.py`, `gex/loop.py`, `gex/clock.py` | Command-line tool |
+
+NSE's web addresses used here are not an official public API, so NSE can change or block them
+without notice.

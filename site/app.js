@@ -1,0 +1,411 @@
+import * as L from "./logic.js";
+
+const NAMES = { NIFTY: "NIFTY 50", BANKNIFTY: "BANK NIFTY" };
+const RELOAD_MS = 2 * 60000;
+const css = getComputedStyle(document.documentElement);
+const colour = (name) => css.getPropertyValue(`--${name}`).trim();
+const INK = colour("text");
+const MUTED = colour("muted");
+const LINE = colour("line");
+const POSITIVE = colour("positive");
+const NEGATIVE = colour("negative");
+const FLIP = colour("flip");
+
+Chart.defaults.color = MUTED;
+Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+Chart.defaults.font.size = 12;
+Chart.defaults.animation = false;
+Chart.defaults.maintainAspectRatio = false;
+Object.assign(Chart.defaults.plugins.tooltip, {
+  backgroundColor: "#262c38", titleColor: INK, bodyColor: INK, borderColor: LINE, borderWidth: 1,
+  padding: 10, displayColors: false, titleFont: { weight: 600 },
+});
+Chart.defaults.plugins.legend.display = false;
+
+let latest = null;
+let history = null;
+const cards = new Map();
+
+/* ---- Loading ---- */
+
+async function getJson(path) {
+  // The changing query stops GitHub Pages' 10-minute cache from serving an old file.
+  const response = await fetch(`data/${path}?t=${Math.floor(Date.now() / 60000)}`, { cache: "no-store" });
+  if (!response.ok) throw new Error(`${path}: ${response.status}`);
+  return response.json();
+}
+
+async function load() {
+  try {
+    const fresh = await getJson("latest.json");
+    if (latest && fresh.generated_at === latest.generated_at) return refreshAges();
+    history = await getJson(`history/${fresh.history_date}.json`);
+    latest = fresh;
+    render();
+  } catch (error) {
+    console.error(error);
+    if (!latest) {
+      const status = document.getElementById("market");
+      status.textContent = "The levels could not be loaded. Check your connection and reload the page.";
+    }
+  }
+  refreshAges();
+}
+
+/* ---- Cards ---- */
+
+function render() {
+  for (const symbol of Object.keys(latest.indices)) {
+    if (!cards.has(symbol)) cards.set(symbol, createCard(symbol));
+    drawCard(cards.get(symbol));
+  }
+  drawParticipants(latest.participants);
+}
+
+function createCard(symbol) {
+  const root = document.getElementById("card-template").content.cloneNode(true).querySelector("article");
+  const card = { symbol, root, view: "nearest", charts: {}, find: (selector) => root.querySelector(selector) };
+  card.find(".name").textContent = NAMES[symbol] ?? symbol;
+  card.find(".toggle").setAttribute("aria-label", `${NAMES[symbol] ?? symbol} expiries`);
+  for (const button of root.querySelectorAll(".toggle button")) {
+    button.addEventListener("click", () => {
+      card.view = button.dataset.view;
+      drawCard(card);
+      refreshAges();
+    });
+  }
+  document.getElementById("cards").append(root);
+  return card;
+}
+
+function drawCard(card) {
+  const views = latest.indices[card.symbol];
+  if (!views[card.view]) card.view = "nearest";
+  const data = views[card.view];
+  for (const button of card.root.querySelectorAll(".toggle button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.view === card.view));
+    button.disabled = !views[button.dataset.view];
+  }
+  card.find(".expiry").textContent =
+    card.view === "all"
+      ? `All ${data.expiry_count} expiries combined, from ${L.dayLabel(data.expiry, true)}`
+      : `Expiry ${L.dayLabel(data.expiry, true)}`;
+  card.find(".spot").textContent = L.price(data.spot);
+
+  const mood = L.regime(data.net_gex);
+  card.find(".regime").className = `regime ${mood.key}`;
+  card.find(".regime-icon").textContent = mood.icon;
+  card.find(".regime-name").textContent = mood.name;
+  card.find(".regime-text").textContent = mood.text;
+
+  drawTiles(card, data);
+  drawBars(card, data);
+  drawDay(card);
+}
+
+function drawTiles(card, data) {
+  const tiles = [
+    ["Call wall", L.level(data.call_wall), L.distance(data.call_wall, data.spot), POSITIVE],
+    ["Put wall", L.level(data.put_wall), L.distance(data.put_wall, data.spot), NEGATIVE],
+    ["Zero gamma", L.level(data.flip), L.distance(data.flip, data.spot), FLIP],
+    ["Net GEX", `${L.signed(data.net_gex)} Cr`, "Per 1% move"],
+    ["Max pain", L.level(data.max_pain), L.distance(data.max_pain, data.spot)],
+    ["Put-call ratio", L.ratio(data.pcr_oi), "By open interest"],
+  ];
+  card.find(".tiles").replaceChildren(
+    ...tiles.map(([name, value, note, key]) => {
+      const tile = element("div");
+      const label = element("dt", name);
+      if (key) {
+        const mark = element("i");
+        mark.style.background = key;
+        label.prepend(mark);
+      }
+      tile.append(label, element("dd", value, "value"), element("dd", note, "note"));
+      return tile;
+    }),
+  );
+}
+
+function refreshAges() {
+  if (!latest) return;
+  const now = Date.now();
+  const status = L.marketStatus(now, latest.market);
+  const line = document.getElementById("market");
+  line.classList.toggle("open", status.isOpen);
+  line.textContent = status.isOpen
+    ? `Market open. Updates every ${latest.refresh_minutes} minutes.`
+    : "Market closed. Showing the last levels.";
+  for (const card of cards.values()) {
+    const data = latest.indices[card.symbol][card.view];
+    const age = L.freshness(data.chain_time, now, latest.market, latest.stale_minutes);
+    const alert = card.find(".alert");
+    if (alert.textContent !== age.text) alert.textContent = age.text;
+    alert.hidden = !age.warn;
+    card.find(".updated").textContent = age.warn ? "" : age.text;
+  }
+}
+
+/* ---- Net GEX by strike ---- */
+
+function levelMarks(data) {
+  const marks = [{ at: data.spot, name: "Spot", colours: [INK], solid: true }];
+  if (data.call_wall === data.put_wall) {
+    marks.push({ at: data.call_wall, name: "Both walls", colours: [POSITIVE, NEGATIVE] });
+  } else {
+    marks.push({ at: data.call_wall, name: "Call wall", colours: [POSITIVE] });
+    marks.push({ at: data.put_wall, name: "Put wall", colours: [NEGATIVE] });
+  }
+  if (data.flip != null) marks.push({ at: data.flip, name: "Zero gamma", colours: [FLIP] });
+  return marks;
+}
+
+/** Draws each level across the plot, with its name and value in the margin on the right. */
+const levelLines = {
+  id: "levelLines",
+  afterDatasetsDraw(chart, _args, options) {
+    const { ctx, chartArea: area, scales } = chart;
+    const marks = options.marks ?? [];
+    const lineAt = marks.map((mark) => scales.y.getPixelForValue(mark.at));
+    const textAt = L.spread(lineAt, 30, area.top + 14, area.bottom - 14);
+    ctx.save();
+    ctx.textBaseline = "middle";
+    marks.forEach((mark, index) => {
+      const y = lineAt[index];
+      ctx.lineWidth = mark.solid ? 2 : 1.75;
+      mark.colours.forEach((stroke, turn) => {
+        // Two colours share one line by alternating their dashes.
+        ctx.setLineDash(mark.solid ? [] : mark.colours.length > 1 ? [6, 6] : [6, 4]);
+        ctx.lineDashOffset = turn * 6;
+        ctx.strokeStyle = stroke;
+        ctx.beginPath();
+        ctx.moveTo(area.left, y);
+        ctx.lineTo(area.right, y);
+        ctx.stroke();
+      });
+      ctx.setLineDash([]);
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = MUTED;
+      ctx.beginPath();
+      ctx.moveTo(area.right, y);
+      ctx.lineTo(area.right + 8, textAt[index]);
+      ctx.stroke();
+      ctx.fillStyle = MUTED;
+      ctx.font = `11px ${Chart.defaults.font.family}`;
+      ctx.fillText(mark.name, area.right + 11, textAt[index] - 7);
+      ctx.fillStyle = INK;
+      ctx.font = `600 12px ${Chart.defaults.font.family}`;
+      ctx.fillText(L.level(mark.at), area.right + 11, textAt[index] + 7);
+    });
+    ctx.restore();
+  },
+};
+
+function drawBars(card, data) {
+  const points = data.strikes.map(([strike, call, put]) => ({ x: call + put, y: strike, call, put }));
+  const strikes = points.map((point) => point.y);
+  const step = Math.min(...strikes.slice(1).map((strike, i) => strike - strikes[i]));
+  const marks = levelMarks(data);
+  const config = {
+    type: "bar",
+    data: {
+      datasets: [{
+        data: points,
+        backgroundColor: points.map((point) => (point.x >= 0 ? POSITIVE : NEGATIVE)),
+        borderRadius: 3, barPercentage: 0.8, categoryPercentage: 1, maxBarThickness: 18,
+      }],
+    },
+    options: {
+      indexAxis: "y",
+      layout: { padding: { right: 78 } },
+      interaction: { mode: "nearest", axis: "y", intersect: false },
+      scales: {
+        x: {
+          grid: { color: (tick) => (tick.tick.value === 0 ? MUTED : LINE), drawTicks: false },
+          border: { display: false },
+          ticks: { maxTicksLimit: 5, maxRotation: 0, padding: 6, callback: (value) => L.signed(value) },
+          title: { display: true, text: "Rs crore per 1% move" },
+        },
+        y: {
+          type: "linear", min: strikes[0] - step, max: strikes.at(-1) + step,
+          grid: { display: false }, border: { display: false },
+          ticks: { maxTicksLimit: 12, includeBounds: false, padding: 6, callback: (value) => L.level(value) },
+        },
+      },
+      plugins: {
+        levelLines: { marks },
+        tooltip: {
+          callbacks: {
+            title: ([item]) => `Strike ${L.level(item.raw.y)}`,
+            label: ({ raw }) => [
+              `Net ${L.signed(raw.x)} Cr`, `Calls ${L.signed(raw.call)} Cr`, `Puts ${L.signed(raw.put)} Cr`,
+            ],
+          },
+        },
+      },
+    },
+    plugins: [levelLines],
+  };
+  card.charts.bars?.destroy();
+  const canvas = card.find(".bars canvas");
+  canvas.setAttribute(
+    "aria-label",
+    `Net GEX by strike. ${marks.map((mark) => `${mark.name} ${L.level(mark.at)}`).join(", ")}. The table below has every value.`,
+  );
+  card.charts.bars = new Chart(canvas, config);
+
+  card.find(".strikes tbody").replaceChildren(
+    ...[...points].reverse().map((point) => {
+      const row = element("tr");
+      const strike = element("th", L.level(point.y));
+      strike.scope = "row";
+      row.append(strike, ...[point.call, point.put, point.x].map((value) => element("td", L.signed(value))));
+      return row;
+    }),
+  );
+}
+
+/* ---- Levels through the day ---- */
+
+const crosshair = {
+  id: "crosshair",
+  beforeDatasetsDraw(chart) {
+    const active = chart.tooltip?.getActiveElements() ?? [];
+    if (!active.length) return;
+    const { ctx, chartArea: area } = chart;
+    ctx.save();
+    ctx.strokeStyle = MUTED;
+    ctx.beginPath();
+    ctx.moveTo(active[0].element.x, area.top);
+    ctx.lineTo(active[0].element.x, area.bottom);
+    ctx.stroke();
+    ctx.restore();
+  },
+};
+
+function drawDay(card) {
+  const rows = L.dayRows(history.indices[card.symbol]?.[card.view] ?? []);
+  const [open, close] = [L.toMinutes(latest.market.open), L.toMinutes(latest.market.close)];
+  const today = L.istParts(Date.now()).date === history.date;
+  card.find(".day-title").textContent = today ? "Levels through today" : `Levels through ${L.dayLabel(history.date)}`;
+
+  const notes = [];
+  if (rows.length === 1) notes.push("One snapshot so far. Lines appear as more are added.");
+  const shownExpiry = latest.indices[card.symbol][card.view].expiry;
+  if (rows.length && card.view === "nearest" && rows[0].expiry !== shownExpiry) {
+    notes.push(`This chart is for the ${L.dayLabel(rows[0].expiry)} contract, which has expired.`);
+  }
+  if (!rows.length) notes.push("No snapshots for this day.");
+  card.find(".day-note").textContent = notes.join(" ");
+
+  const dot = rows.length > 1 ? 2 : 5;
+  const series = (name, field, borderColor, extra = {}) => ({
+    label: name, data: rows.map((row) => ({ x: row.minutes, y: row[field] })), borderColor,
+    backgroundColor: borderColor, borderWidth: 2, pointRadius: dot, pointHoverRadius: 5, clip: 10, ...extra,
+  });
+  const config = {
+    type: "line",
+    data: {
+      datasets: [
+        series("Spot", "spot", INK, { borderWidth: 2.5, tension: 0.2 }),
+        series("Zero gamma", "flip", FLIP),
+        // The put wall is dashed with smaller dots and sits over the call wall, so both show when they match.
+        series("Put wall", "put_wall", NEGATIVE, { stepped: true, borderDash: [6, 5] }),
+        series("Call wall", "call_wall", POSITIVE, { stepped: true, borderWidth: 2.5, pointRadius: rows.length > 1 ? 3 : 7.5 }),
+      ],
+    },
+    options: {
+      interaction: { mode: "index", intersect: false },
+      scales: {
+        x: {
+          type: "linear", min: open - 5, max: Math.max(close + 5, ...rows.map((row) => row.minutes + 5)),
+          grid: { display: false }, border: { color: LINE },
+          afterBuildTicks: (axis) => {
+            axis.ticks = ["09:15", "11:00", "12:30", "14:00", "15:30"].map((time) => ({ value: L.toMinutes(time) }));
+          },
+          ticks: { autoSkip: false, maxRotation: 0, callback: (value) => L.clockLabel(value) },
+        },
+        y: {
+          grace: "12%", grid: { color: LINE, drawTicks: false }, border: { display: false },
+          ticks: { maxTicksLimit: 6, padding: 6, callback: (value) => L.level(value) },
+        },
+      },
+      plugins: {
+        tooltip: {
+          displayColors: true, usePointStyle: true, boxWidth: 8,
+          itemSort: (a, b) => b.raw.y - a.raw.y,
+          callbacks: {
+            title: ([item]) => `${L.clockLabel(item.raw.x)} IST`,
+            label: ({ raw, dataset }) => `${L.level(raw.y)}  ${dataset.label}`,
+          },
+        },
+      },
+    },
+    plugins: [crosshair],
+  };
+  card.charts.day?.destroy();
+  const canvas = card.find(".day canvas");
+  canvas.setAttribute("aria-label", `Spot, call wall, put wall and zero gamma at ${rows.length} times on ${L.dayLabel(history.date)}.`);
+  card.charts.day = new Chart(canvas, config);
+}
+
+/* ---- Participant-wise open interest ---- */
+
+const HOLDERS = {
+  FII: "Foreign institutions", Pro: "Brokers' own trading", Client: "Retail and other clients", DII: "Domestic institutions",
+};
+
+function drawParticipants(data) {
+  const section = document.getElementById("participants");
+  section.hidden = !data;
+  if (!data) return;
+  const groups = Object.entries(HOLDERS).map(([key, about]) => ({ key, about, ...data.groups[key] }));
+  const largest = Math.max(...groups.flatMap((group) => [Math.abs(group.call_net), Math.abs(group.put_net)]), 1);
+
+  const holding = (net) => {
+    const side = net >= 0 ? "long" : "short";
+    const cell = element("td");
+    const track = element("span", "", "track");
+    const bar = element("i", "", side);
+    bar.style.width = `${(Math.abs(net) / largest) * 48}%`;
+    track.append(bar);
+    cell.append(element("span", `${L.lakh(net)} ${side}`, "holding"), track);
+    return cell;
+  };
+  const table = element("table", "", "holders");
+  const head = element("tr");
+  for (const title of ["Who", "Net calls", "Net puts"]) {
+    const cell = element("th", title);
+    cell.scope = "col";
+    head.append(cell);
+  }
+  const body = element("tbody");
+  for (const group of groups) {
+    const row = element("tr");
+    const who = element("th", group.key, "who");
+    who.scope = "row";
+    who.append(element("small", group.about));
+    row.append(who, holding(group.call_net), holding(group.put_net));
+    body.append(row);
+  }
+  const top = element("thead");
+  top.append(head);
+  table.append(top, body);
+  section.replaceChildren(
+    element("h2", "Who holds index options"),
+    element("p", `End-of-day context for ${L.dayLabel(data.date, true)}, in contracts. This is not per strike and is not used in the levels above.`, "muted"),
+    element("p", "NSE reports it once a day for all index options together, not only NIFTY and BANKNIFTY.", "muted"),
+    table,
+  );
+}
+
+function element(tag, text = "", className = "") {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+load();
+setInterval(load, RELOAD_MS);
+document.addEventListener("visibilitychange", () => document.hidden || load());

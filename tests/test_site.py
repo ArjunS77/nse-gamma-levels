@@ -1,0 +1,135 @@
+"""The website's data files, built from a made-up chain with no network."""
+
+import json
+from datetime import date, datetime, timedelta
+
+import pandas as pd
+import pytest
+
+from gex import participants, site_data
+from gex.chain import LEG_COLUMNS, ChainSnapshot
+from gex.clock import IST, MarketCalendar
+from gex.nse_client import NSEError
+
+WEEKLY, MONTHLY = date(2026, 12, 29), date(2027, 1, 25)
+NOW = datetime(2026, 12, 23, 9, 45, tzinfo=IST)
+PARTICIPANTS = '''""Participant wise Open Interest (no. of contracts) in Equity Derivatives as on Dec 22, 2026"",,
+Client Type,Future Index Long,Option Index Call Long,Option Index Put Long,Option Index Call Short,Option Index Put Short
+Client,1,2846431,2042225,2665128,2500822
+DII,1,7399,49720,1422,1279
+FII,1,505023,723925,671523,391618
+Pro,1,821294,678870,842074,601021
+TOTAL,4,4180147,3494739,4180147,3494739
+'''
+
+
+class FakeClient:
+    """Stands in for NSEClient. `times` are the chain times returned by successive fetches."""
+
+    def __init__(self, times=(NOW,), broken=(), fail_far=False):
+        self.times, self.broken, self.fail_far = list(times), broken, fail_far
+
+    def expiries(self, symbol):
+        if symbol in self.broken:
+            raise NSEError("blocked")
+        return [WEEKLY, MONTHLY]
+
+    def chain(self, symbol, expiries):
+        if expiries == [MONTHLY]:
+            if self.fail_far:
+                raise NSEError("timeout")
+            asof = NOW
+        else:
+            asof = self.times.pop(0) if len(self.times) > 1 else self.times[0]
+        rows = [
+            (expiry, strike, side, oi, 0.0, 5.0, 10.0, 12.0)
+            for expiry in expiries
+            for strike, side, oi in ((24900.0, "PE", 900.0), (25000.0, "CE", 100.0),
+                                     (25000.0, "PE", 100.0), (25100.0, "CE", 800.0), (32000.0, "CE", 1.0))
+        ]  # fmt: skip
+        return ChainSnapshot(symbol, 25000.0, asof, pd.DataFrame(rows, columns=LEG_COLUMNS), "NSE website")
+
+    def lot_sizes(self):
+        return {"NIFTY": {"DEC-26": 65, "JAN-27": 65}, "BANKNIFTY": {"DEC-26": 30, "JAN-27": 30}}
+
+    def participant_oi(self, day):
+        if day != date(2026, 12, 22):
+            raise NSEError("404")
+        return PARTICIPANTS
+
+
+@pytest.fixture
+def calendar(config):
+    return MarketCalendar(config.market_open, config.market_close, {date(2026, 12, 25)})
+
+
+def run(config, calendar, folder, client, now=NOW, **kwargs):
+    done = site_data.update(config, client, calendar, folder, now=lambda: now, **kwargs)
+    return done, json.loads((folder / "latest.json").read_text()) if (folder / "latest.json").exists() else None
+
+
+def test_latest_has_both_views_with_the_same_levels_as_the_calculator(config, calendar, tmp_path):
+    done, latest = run(config, calendar, tmp_path, FakeClient())
+    assert done == ["NIFTY", "BANKNIFTY"]
+    nearest, combined = latest["indices"]["NIFTY"]["nearest"], latest["indices"]["NIFTY"]["all"]
+    assert (nearest["call_wall"], nearest["put_wall"], nearest["expiry_count"]) == (25100, 24900, 1)
+    assert combined["expiry_count"] == 2 and combined["call_gex"] > nearest["call_gex"]
+    assert nearest["net_gex"] == pytest.approx(nearest["call_gex"] + nearest["put_gex"], abs=0.02)
+    assert [row[0] for row in nearest["strikes"]] == [24900, 25000, 25100]  # 32000 is out of range
+    assert latest["market"]["holidays"] == ["2026-12-25"]
+    assert latest["participants"]["groups"]["FII"]["call_net"] == 505023 - 671523
+
+
+def test_history_grows_without_repeats(config, calendar, tmp_path):
+    later = NOW + timedelta(minutes=30)
+    for moment in (NOW, NOW, later):
+        run(config, calendar, tmp_path, FakeClient([moment]), now=moment)
+    day = json.loads((tmp_path / "history" / "2026-12-23.json").read_text())
+    rows = day["indices"]["NIFTY"]["nearest"]
+    assert [row["chain_time"][11:16] for row in rows] == ["09:45", "10:15"]
+    assert set(rows[0]) == set(site_data.HISTORY_FIELDS)
+
+
+def test_one_failed_index_keeps_its_old_numbers(config, calendar, tmp_path):
+    run(config, calendar, tmp_path, FakeClient())
+    later = NOW + timedelta(minutes=30)
+    done, latest = run(config, calendar, tmp_path, FakeClient([later], broken=("NIFTY",)), now=later)
+    assert done == ["BANKNIFTY"]
+    assert latest["indices"]["NIFTY"]["nearest"]["chain_time"][11:16] == "09:45"
+    assert latest["indices"]["BANKNIFTY"]["nearest"]["chain_time"][11:16] == "10:15"
+
+
+def test_nothing_is_written_when_everything_fails(config, calendar, tmp_path):
+    done, latest = run(config, calendar, tmp_path, FakeClient(broken=("NIFTY", "BANKNIFTY")))
+    assert (done, latest) == ([], None)
+
+
+def test_nearest_still_updates_when_far_expiries_fail(config, calendar, tmp_path):
+    done, latest = run(config, calendar, tmp_path, FakeClient(fail_far=True))
+    assert done == ["NIFTY", "BANKNIFTY"] and "all" not in latest["indices"]["NIFTY"]
+
+
+def test_waits_at_the_open_for_todays_chain(config, calendar, tmp_path):
+    yesterday, opening, naps = NOW - timedelta(days=1), NOW.replace(hour=9, minute=15), []
+    config.symbols = ["NIFTY"]
+    client = FakeClient([yesterday, yesterday, opening])
+    _, latest = run(config, calendar, tmp_path, client, now=opening, sleep=naps.append)
+    assert naps == [60, 60]
+    assert latest["indices"]["NIFTY"]["nearest"]["chain_time"][:16] == "2026-12-23T09:15"
+
+
+@pytest.mark.parametrize(
+    "moment,expected",
+    [("2026-12-23T09:14", False), ("2026-12-23T09:15", True), ("2026-12-23T16:10", True),
+     ("2026-12-23T18:00", False), ("2026-12-25T11:00", False), ("2026-12-26T11:00", False)],
+)  # fmt: skip
+def test_runs_only_on_trading_days(calendar, moment, expected):
+    assert site_data.should_run(calendar, datetime.fromisoformat(moment).replace(tzinfo=IST)) is expected
+
+
+def test_participants_fall_back_to_the_last_published_day(calendar):
+    evening = NOW.replace(hour=16)
+    found = participants.latest(FakeClient(), calendar, evening, None)
+    assert found["date"] == "2026-12-22"
+    assert found["groups"]["Client"]["put_net"] == 2042225 - 2500822
+    assert participants.latest(FakeClient(), calendar, NOW, found) is found

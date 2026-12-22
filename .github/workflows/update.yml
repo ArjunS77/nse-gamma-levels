@@ -1,0 +1,44 @@
+# Fetches the option chain from NSE, saves the levels and republishes the site.
+# Turn it off or on under Actions > Update levels > "..." > Disable / Enable workflow.
+name: Update levels
+
+on:
+  schedule:
+    # GitHub uses UTC. India is UTC+5:30.
+    - cron: "45 3-9 * * 1-5"   # 9:15, 10:15 ... 15:15 IST
+    - cron: "15 4-9 * * 1-5"   # 9:45, 10:45 ... 14:45 IST
+    - cron: "0 10 * * 1-5"     # 15:30 IST
+  workflow_dispatch:           # the "Run workflow" button, which works at any time
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: update-levels
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install --quiet -r requirements.txt
+      - name: Update and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python update_site.py --push ${{ github.event_name == 'workflow_dispatch' && '--force' || '' }}
+
+  # Pushes made by a workflow do not start other workflows, so publish from here.
+  deploy:
+    needs: update
+    uses: ./.github/workflows/deploy.yml
