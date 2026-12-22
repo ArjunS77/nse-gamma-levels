@@ -97,6 +97,7 @@ function drawCard(card) {
   card.find(".regime-icon").textContent = mood.icon;
   card.find(".regime-name").textContent = mood.name;
   card.find(".regime-text").textContent = mood.text;
+  card.find(".net-gex").textContent = `${L.signed(data.net_gex)} Cr`;
 
   drawTiles(card, data);
   drawBars(card, data);
@@ -105,10 +106,10 @@ function drawCard(card) {
 
 function drawTiles(card, data) {
   const tiles = [
-    ["Call wall", L.level(data.call_wall), L.distance(data.call_wall, data.spot), POSITIVE],
-    ["Put wall", L.level(data.put_wall), L.distance(data.put_wall, data.spot), NEGATIVE],
-    ["Zero gamma", L.level(data.flip), L.distance(data.flip, data.spot), FLIP],
-    ["Net GEX", `${L.signed(data.net_gex)} Cr`, "Per 1% move"],
+    ["Call wall", L.level(data.call_wall), L.distance(data.call_wall, data.spot, "None above spot"), POSITIVE],
+    ["Put wall", L.level(data.put_wall), L.distance(data.put_wall, data.spot, "None below spot"), NEGATIVE],
+    ["Zero gamma", L.level(data.flip), L.distance(data.flip, data.spot, "None within 10% of spot"), FLIP],
+    ["Max gamma strike", L.level(data.max_gamma), L.distance(data.max_gamma, data.spot, "Not available"), "diamond"],
     ["Max pain", L.level(data.max_pain), L.distance(data.max_pain, data.spot)],
     ["Put-call ratio", L.ratio(data.pcr_oi), "By open interest"],
   ];
@@ -117,8 +118,8 @@ function drawTiles(card, data) {
       const tile = element("div");
       const label = element("dt", name);
       if (key) {
-        const mark = element("i");
-        mark.style.background = key;
+        const mark = element("i", "", key === "diamond" ? "diamond" : "");
+        if (key !== "diamond") mark.style.background = key;
         label.prepend(mark);
       }
       tile.append(label, element("dd", value, "value"), element("dd", note, "note"));
@@ -150,11 +151,12 @@ function refreshAges() {
 
 function levelMarks(data) {
   const marks = [{ at: data.spot, name: "Spot", colours: [INK], solid: true }];
-  if (data.call_wall === data.put_wall) {
+  if (data.call_wall != null && data.call_wall === data.put_wall) {
+    // Only possible when spot is exactly on a strike.
     marks.push({ at: data.call_wall, name: "Both walls", colours: [POSITIVE, NEGATIVE] });
   } else {
-    marks.push({ at: data.call_wall, name: "Call wall", colours: [POSITIVE] });
-    marks.push({ at: data.put_wall, name: "Put wall", colours: [NEGATIVE] });
+    if (data.call_wall != null) marks.push({ at: data.call_wall, name: "Call wall", colours: [POSITIVE] });
+    if (data.put_wall != null) marks.push({ at: data.put_wall, name: "Put wall", colours: [NEGATIVE] });
   }
   if (data.flip != null) marks.push({ at: data.flip, name: "Zero gamma", colours: [FLIP] });
   return marks;
@@ -197,9 +199,25 @@ const levelLines = {
       ctx.font = `600 12px ${Chart.defaults.font.family}`;
       ctx.fillText(L.level(mark.at), area.right + 11, textAt[index] + 7);
     });
+    if (options.maxGamma != null) drawDiamond(ctx, area.left, scales.y.getPixelForValue(options.maxGamma));
     ctx.restore();
   },
 };
+
+/** Marks the max gamma strike at the left edge, next to its strike label. */
+function drawDiamond(ctx, x, y) {
+  ctx.beginPath();
+  ctx.moveTo(x, y - 6);
+  ctx.lineTo(x + 6, y);
+  ctx.lineTo(x, y + 6);
+  ctx.lineTo(x - 6, y);
+  ctx.closePath();
+  ctx.fillStyle = INK;
+  ctx.strokeStyle = colour("card");
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fill();
+}
 
 function drawBars(card, data) {
   const points = data.strikes.map(([strike, call, put]) => ({ x: call + put, y: strike, call, put }));
@@ -233,10 +251,10 @@ function drawBars(card, data) {
         },
       },
       plugins: {
-        levelLines: { marks },
+        levelLines: { marks, maxGamma: data.max_gamma },
         tooltip: {
           callbacks: {
-            title: ([item]) => `Strike ${L.level(item.raw.y)}`,
+            title: ([item]) => `Strike ${L.level(item.raw.y)}${item.raw.y === data.max_gamma ? ", max gamma" : ""}`,
             label: ({ raw }) => [
               `Net ${L.signed(raw.x)} Cr`, `Calls ${L.signed(raw.call)} Cr`, `Puts ${L.signed(raw.put)} Cr`,
             ],
@@ -250,7 +268,7 @@ function drawBars(card, data) {
   const canvas = card.find(".bars canvas");
   canvas.setAttribute(
     "aria-label",
-    `Net GEX by strike. ${marks.map((mark) => `${mark.name} ${L.level(mark.at)}`).join(", ")}. The table below has every value.`,
+    `Net GEX by strike. ${marks.map((mark) => `${mark.name} ${L.level(mark.at)}`).join(", ")}, Max gamma strike ${L.level(data.max_gamma)}. The table below has every value.`,
   );
   card.charts.bars = new Chart(canvas, config);
 
@@ -309,7 +327,7 @@ function drawDay(card) {
       datasets: [
         series("Spot", "spot", INK, { borderWidth: 2.5, tension: 0.2 }),
         series("Zero gamma", "flip", FLIP),
-        // The put wall is dashed with smaller dots and sits over the call wall, so both show when they match.
+        // The put wall is dashed with smaller dots, so both walls still show if they ever match.
         series("Put wall", "put_wall", NEGATIVE, { stepped: true, borderDash: [6, 5] }),
         series("Call wall", "call_wall", POSITIVE, { stepped: true, borderWidth: 2.5, pointRadius: rows.length > 1 ? 3 : 7.5 }),
       ],

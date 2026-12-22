@@ -77,6 +77,36 @@ def test_walls_and_ratios(config):
     assert levels.pcr_oi == pytest.approx(1200 / 1400)
 
 
+def test_walls_stay_on_their_own_side_of_spot(config):
+    # 101 has the most call GEX and the most put GEX. Calls below spot and puts above are ignored.
+    rows = [(97, "CE", 5000, 20), (97, "PE", 300, 20), (99, "PE", 400, 20),
+            (101, "CE", 9000, 20), (101, "PE", 9000, 20), (103, "CE", 500, 20)]  # fmt: skip
+    result = run(rows, config)
+    levels, strikes = result.levels, result.strikes
+    assert strikes["put_gex"].idxmin() == 101  # the old rule would have put both walls here
+    assert (levels.put_wall, levels.call_wall, levels.max_gamma) == (99, 101, 101)
+    assert levels.put_wall < 100 < levels.call_wall
+    assert levels.max_gamma_gex == pytest.approx(strikes.loc[101, "call_gex"] - strikes.loc[101, "put_gex"])
+
+
+def test_max_gamma_counts_calls_and_puts_together(config):
+    # The net bar at 100 is zero, but it still has the most gamma.
+    rows = [(100, "CE", 1000, 20), (100, "PE", 1000, 20), (102, "CE", 1200, 20), (98, "PE", 900, 20)]
+    result = run(rows, config)
+    assert result.strikes.loc[100, "net_gex"] == pytest.approx(0)
+    assert result.levels.max_gamma == 100
+
+
+def test_a_strike_exactly_at_spot_can_be_both_walls(config):
+    levels = run([(100, "CE", 1000, 20), (100, "PE", 1000, 20)], config).levels
+    assert (levels.call_wall, levels.put_wall) == (100, 100)
+
+
+def test_no_wall_when_that_side_of_spot_is_empty(config):
+    levels = run([(103, "CE", 1000, 20), (103, "PE", 1000, 20)], config).levels
+    assert (levels.call_wall, levels.put_wall, levels.put_wall_gex) == (103, None, 0)
+
+
 def test_flip_is_a_real_zero_between_put_and_call_strikes(config):
     result = run([(97, "PE", 1000, 15), (103, "CE", 1000, 15)], config)
     flip = result.levels.flip

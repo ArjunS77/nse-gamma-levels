@@ -130,8 +130,9 @@ class App:
             chart.save_chart(result, out / f"{snap.symbol}_latest.png", self.config.chart_range_pct)
             flip = "none" if lv.flip is None else f"{lv.flip:,.0f}"
             print(
-                f"{prefix} spot {snap.spot:,.2f} | net GEX {lv.net_gex:+,.0f} Cr | call wall {lv.call_wall:,.0f}"
-                f" | put wall {lv.put_wall:,.0f} | flip {flip} | logged to {log.name}"
+                f"{prefix} spot {snap.spot:,.2f} | net GEX {lv.net_gex:+,.0f} Cr "
+                f"| call wall {report.strike_text(lv.call_wall)} | put wall {report.strike_text(lv.put_wall)} "
+                f"| max gamma {report.strike_text(lv.max_gamma)} | flip {flip} | logged to {log.name}"
             )
 
     def list_expiries(self) -> None:

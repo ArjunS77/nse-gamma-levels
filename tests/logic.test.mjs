@@ -55,7 +55,7 @@ test("numbers use Indian grouping, real minus signs and lakh", () => {
   assert.equal(L.signed(-0.2), "0");
   assert.equal(L.lakh(-458597), "4.59 lakh");
   assert.equal(L.distance(25344.18, 25465.2), "0.48% below spot");
-  assert.equal(L.distance(null, 25465.2), "None within 10% of spot");
+  assert.equal(L.distance(null, 25465.2, "None above spot"), "None above spot");
 });
 
 test("labels are pushed apart and stay inside the plot", () => {

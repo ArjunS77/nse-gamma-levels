@@ -67,9 +67,13 @@ h3 { font-size: 1rem; }
 .regime-name { font-weight: 650; }
 .regime-text { font-size: 0.875rem; color: #c4cad6; }
 
+.regime-value { margin-left: auto; text-align: right; }
+.net-gex { font-size: 1.25rem; font-weight: 650; line-height: 1.35; white-space: nowrap; }
+
 .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px 12px; margin: 20px 0 24px; }
 .tiles dt { color: var(--muted); font-size: 0.8125rem; display: flex; align-items: center; gap: 6px; }
 .tiles dt i { width: 10px; height: 3px; border-radius: 2px; }
+.tiles dt .diamond { width: 9px; height: 9px; border-radius: 1px; }
 .tiles dd { margin: 0; }
 .tiles .value { font-size: 1.25rem; font-weight: 650; line-height: 1.35; }
 .tiles .note { font-size: 0.8125rem; color: var(--muted); }
@@ -80,6 +84,7 @@ h3 { font-size: 1rem; }
 .box { width: 10px; height: 10px; border-radius: 3px; }
 .box.positive { background: var(--positive); }
 .box.negative { background: var(--negative); }
+.diamond { width: 9px; height: 9px; background: var(--text); transform: rotate(45deg); border-radius: 1px; }
 .line { width: 18px; height: 0; border-top: 2px solid; }
 .spot-key { border-color: var(--text); }
 .call-key { border-color: var(--positive); }
@@ -119,6 +124,9 @@ footer strong { color: var(--text); font-weight: 600; }
   body { padding: 16px 12px 40px; }
   .card { padding: 16px 14px; }
   .tiles { grid-template-columns: repeat(2, 1fr); }
+  .regime { flex-wrap: wrap; }
+  .regime > div:not(.regime-value) { flex: 1; }
+  .regime-value { margin-left: 50px; width: 100%; text-align: left; }
   .toggle { width: 100%; }
   .toggle button { flex: 1; min-height: 44px; }
   .chart.bars { height: 460px; }

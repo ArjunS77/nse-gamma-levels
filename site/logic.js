@@ -103,8 +103,8 @@ export const percent = (value) => `${sign(value)}${Math.abs(value * 100).toFixed
 export const lakh = (value) =>
   Math.abs(value) >= 1e5 ? `${(Math.abs(value) / 1e5).toFixed(2)} lakh` : whole.format(Math.abs(value));
 
-export function distance(value, spot) {
-  if (value == null) return "None within 10% of spot";
+export function distance(value, spot, missing) {
+  if (value == null) return missing;
   const gap = value / spot - 1;
   if (Math.abs(gap) < 0.00005) return "At spot";
   return `${(Math.abs(gap) * 100).toFixed(2)}% ${gap > 0 ? "above" : "below"} spot`;

@@ -48,6 +48,15 @@ def test_last_market_moment():
     assert CALENDAR.last_market_moment(monday_morning) == datetime(2026, 12, 24, 15, 30, tzinfo=IST)
 
 
+def test_log_with_older_columns_is_kept_and_a_new_one_started(tmp_path):
+    log = tmp_path / "levels_log.csv"
+    log.write_text("run_time,spot\n1,2\n")
+    append_rows(log, [dict.fromkeys(LEVEL_FIELDS, 1)])
+    assert log.read_text().splitlines()[0] == ",".join(LEVEL_FIELDS)
+    kept = list(tmp_path.glob("levels_log_until_*.csv"))
+    assert len(kept) == 1 and kept[0].read_text() == "run_time,spot\n1,2\n"
+
+
 def test_log_has_one_header_and_survives_a_locked_file(tmp_path, monkeypatch):
     log, row = tmp_path / "levels_log.csv", dict.fromkeys(LEVEL_FIELDS, 1)
     append_rows(log, [row])

@@ -28,8 +28,10 @@
     <p><strong>Net GEX</strong> estimates how much index dealers must trade to stay hedged after a 1% move, in Rs crore.
       <strong>Positive gamma</strong> means they trade against the move, which tends to hold the index in a range.
       <strong>Negative gamma</strong> means they trade with it, which tends to stretch moves.</p>
-    <p><strong>Call wall</strong> and <strong>put wall</strong> are the strikes with the most call and put gamma.
-      <strong>Zero gamma</strong> is the index level where net GEX would change sign.</p>
+    <p><strong>Call wall</strong> is the strike with the most call gamma at or above spot. <strong>Put wall</strong> is the
+      strike with the most put gamma at or below spot. <strong>Max gamma strike</strong> has the most call and put gamma
+      together, on either side of spot, so its net bar can be small. <strong>Zero gamma</strong> is the index level where
+      net GEX would change sign.</p>
     <p>NSE does not publish what dealers hold at each strike. These figures use the common assumption that dealers are long
       calls and short puts, which can be wrong on any day. They are estimates for information, not investment advice.</p>
     <p>Data: NSE option chain. Not affiliated with NSE.</p>
@@ -63,13 +65,17 @@
           <p class="regime-name"></p>
           <p class="regime-text"></p>
         </div>
+        <div class="regime-value">
+          <p class="net-gex"></p>
+          <p class="regime-text">Net GEX per 1% move</p>
+        </div>
       </div>
 
       <dl class="tiles"></dl>
 
       <section class="chart-block">
         <h3>Net GEX by strike</h3>
-        <p class="legend"><span><i class="box positive"></i>Calls outweigh puts</span><span><i class="box negative"></i>Puts outweigh calls</span></p>
+        <p class="legend"><span><i class="box positive"></i>Calls outweigh puts</span><span><i class="box negative"></i>Puts outweigh calls</span><span><i class="diamond"></i>Max gamma strike</span></p>
         <div class="chart bars"><canvas role="img"></canvas></div>
         <details>
           <summary>Show the numbers</summary>

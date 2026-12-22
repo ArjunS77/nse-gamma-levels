@@ -13,7 +13,8 @@ from .levels import GexResult
 
 LEVEL_FIELDS = [
     "run_time", "chain_time", "symbol", "expiry", "spot", "net_gex_cr", "call_gex_cr", "put_gex_cr",
-    "call_wall", "call_wall_gex_cr", "put_wall", "put_wall_gex_cr", "gamma_flip", "max_pain",
+    "call_wall", "call_wall_gex_cr", "put_wall", "put_wall_gex_cr",
+    "max_gamma_strike", "max_gamma_gex_cr", "gamma_flip", "max_pain",
     "pcr_oi", "pcr_volume", "lot_size", "risk_free_rate", "source",
 ]  # fmt: skip
 
@@ -30,6 +31,10 @@ def _lots(result: GexResult) -> str:
 
 def _signed(value: float) -> str:
     return f"{value:+,.0f}"
+
+
+def strike_text(strike: float | None) -> str:
+    return "none" if strike is None else f"{strike:,.0f}"
 
 
 def summary_table(results: list[GexResult]) -> str:
@@ -62,8 +67,9 @@ def summary_table(results: list[GexResult]) -> str:
     add("  Puts", lambda r: _signed(r.levels.put_gex))
     add("Regime at spot", regime)
     rows.append(("", []))
-    add("Call wall", lambda r: f"{r.levels.call_wall:,.0f} ({_signed(r.levels.call_wall_gex)})")
-    add("Put wall", lambda r: f"{r.levels.put_wall:,.0f} ({_signed(r.levels.put_wall_gex)})")
+    add("Call wall", lambda r: f"{strike_text(r.levels.call_wall)} ({_signed(r.levels.call_wall_gex)})")
+    add("Put wall", lambda r: f"{strike_text(r.levels.put_wall)} ({_signed(r.levels.put_wall_gex)})")
+    add("Max gamma strike", lambda r: f"{strike_text(r.levels.max_gamma)} ({r.levels.max_gamma_gex:,.0f})")
     add("Gamma flip", flip)
     add("Max pain", lambda r: f"{r.levels.max_pain:,.0f}")
     add("Put-call ratio (OI)", lambda r: f"{r.levels.pcr_oi:.2f}")
@@ -93,7 +99,11 @@ def strike_table(result: GexResult, count: int = 8) -> str:
     for strike, row in top.iterrows():
         marks = [
             name
-            for name, level in (("call wall", result.levels.call_wall), ("put wall", result.levels.put_wall))
+            for name, level in (
+                ("call wall", result.levels.call_wall),
+                ("put wall", result.levels.put_wall),
+                ("max gamma", result.levels.max_gamma),
+            )
             if level == strike
         ]
         text = (
@@ -129,10 +139,12 @@ def level_row(result: GexResult, run_time: datetime, rate: float) -> dict:
         "net_gex_cr": round(lv.net_gex, 2),
         "call_gex_cr": round(lv.call_gex, 2),
         "put_gex_cr": round(lv.put_gex, 2),
-        "call_wall": lv.call_wall,
+        "call_wall": "" if lv.call_wall is None else lv.call_wall,
         "call_wall_gex_cr": round(lv.call_wall_gex, 2),
-        "put_wall": lv.put_wall,
+        "put_wall": "" if lv.put_wall is None else lv.put_wall,
         "put_wall_gex_cr": round(lv.put_wall_gex, 2),
+        "max_gamma_strike": "" if lv.max_gamma is None else lv.max_gamma,
+        "max_gamma_gex_cr": round(lv.max_gamma_gex, 2),
         "gamma_flip": "" if lv.flip is None else round(lv.flip, 2),
         "max_pain": lv.max_pain,
         "pcr_oi": round(lv.pcr_oi, 4),
@@ -157,6 +169,12 @@ def append_rows(path: Path, rows: list[dict]) -> Path:
 
 
 def _append(path: Path, rows: list[dict]) -> Path:
+    if path.exists():
+        with open(path, encoding="utf-8") as handle:
+            header = handle.readline().strip()
+        if header and header != ",".join(LEVEL_FIELDS):
+            # Written by a version with other columns. Keep it, and start a new log.
+            path.rename(path.with_name(f"{path.stem}_until_{datetime.now():%Y%m%d_%H%M%S}{path.suffix}"))
     is_new = not path.exists() or path.stat().st_size == 0
     with open(path, "a", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, LEVEL_FIELDS)

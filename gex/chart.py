@@ -52,8 +52,8 @@ def save_chart(result: GexResult, path: Path, range_pct: float) -> Path:
     )
     fig.text(0.07, 0.905, subtitle, fontsize=10.5, color=INK_SOFT)
     footnote = (
-        "Bars are calls minus puts. The walls are the largest call GEX and the largest put GEX taken "
-        "separately, so a wall can sit on a small bar."
+        "Bars are calls minus puts. Call wall: most call GEX at or above spot. Put wall: most put GEX at or "
+        "below spot. Max gamma: most call and put GEX together, so its net bar can be small."
     )
     fig.text(0.07, 0.025, footnote, fontsize=9.5, color=INK_SOFT)
 
@@ -64,14 +64,16 @@ def save_chart(result: GexResult, path: Path, range_pct: float) -> Path:
 
 
 def _lines(result: GexResult) -> list[tuple[float, str, bool]]:
-    """(level, label, is_spot), merging the walls when they share a strike."""
+    """(level, label, is_spot), with one label for levels that share a strike."""
     levels, spot = result.levels, result.snapshot.spot
     lines = [(spot, f"Spot {spot:,.0f}", True)]
-    if levels.call_wall == levels.put_wall:
-        lines.append((levels.call_wall, f"Call and put wall {levels.call_wall:,.0f}", False))
-    else:
-        lines.append((levels.call_wall, f"Call wall {levels.call_wall:,.0f}", False))
-        lines.append((levels.put_wall, f"Put wall {levels.put_wall:,.0f}", False))
+    names: dict[float, list[str]] = {}
+    for name, strike in (
+        ("Call wall", levels.call_wall), ("Put wall", levels.put_wall), ("Max gamma", levels.max_gamma),
+    ):  # fmt: skip
+        if strike is not None:
+            names.setdefault(strike, []).append(name)
+    lines += [(strike, f"{' + '.join(found)} {strike:,.0f}", False) for strike, found in names.items()]
     if levels.flip is not None:
         lines.append((levels.flip, f"Gamma flip {levels.flip:,.0f}", False))
     return sorted(lines)
@@ -93,7 +95,7 @@ def _mark_levels(ax, lines, low: float, high: float) -> None:
     Lines are in ascending order and each label sits to the left of its own line, so the
     taller leader of a line further right never runs through it.
     """
-    clearance = (high - low) * 0.17  # wider than the longest label
+    clearance = (high - low) * 0.2  # wider than the longest label
     pad = (high - low) * 0.004
     last_at_height: list[float] = []
     for level, label, is_spot in lines:

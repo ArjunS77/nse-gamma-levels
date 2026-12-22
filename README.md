@@ -65,7 +65,7 @@ asleep at an update time, it catches up when it wakes. Messages go to `output\si
 - **Spot** and the time of NSE's data. A warning appears if the data is more than 45 minutes old in
   market hours, or if updates stopped before the previous close.
 - **Regime**: positive gamma (hedging tends to dampen moves) or negative gamma (tends to amplify them).
-- **Call wall, put wall, zero gamma, net GEX, max pain, put-call ratio.**
+- **Call wall, put wall, max gamma strike, zero gamma, net GEX, max pain, put-call ratio.**
 - **Net GEX by strike**, and how the levels moved through the day.
 - **Nearest / All expiries.** BANKNIFTY has no weekly options, so its nearest expiry is monthly.
 - **Who holds index options**: NSE's daily participant-wise open interest. This is end-of-day context
@@ -124,8 +124,11 @@ from the chain's own timestamp. It has a floor of 5 minutes so that it stays fin
 **Implied volatility** is NSE's. If NSE has none, it is solved from the last price, then taken from
 the other side (call or put) of the same strike, then interpolated from neighbouring strikes.
 
-**Call wall / put wall** are the strikes with the largest call GEX and largest put GEX. Close to
-expiry both can be the same at-the-money strike.
+**Call wall** is the strike with the largest call GEX at or above spot. **Put wall** is the strike with
+the largest put GEX at or below spot. They can only match if spot is exactly on a strike.
+
+**Max gamma strike** is the strike with the most call and put GEX added together in size, wherever it is.
+Close to expiry it is usually next to spot, and it often matches one of the walls.
 
 **Zero gamma** (gamma flip): total net GEX is recalculated at index levels from 10% below to 10% above
 spot, holding each option's IV and OI fixed. The flip is where it crosses zero, nearest to spot.

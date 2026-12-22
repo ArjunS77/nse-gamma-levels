@@ -27,7 +27,7 @@ from .reference import lot_sizes_for
 VIEWS = ("nearest", "all")
 HISTORY_FIELDS = [
     "chain_time", "expiry", "spot", "net_gex", "call_gex", "put_gex", "call_wall", "put_wall",
-    "flip", "max_pain", "pcr_oi", "pcr_volume",
+    "max_gamma", "flip", "max_pain", "pcr_oi", "pcr_volume",
 ]  # fmt: skip
 
 
@@ -42,7 +42,8 @@ def make_view(result: GexResult, config: Config) -> dict:
     """Everything the page shows for one index and one choice of expiry."""
     snap, lv = result.snapshot, result.levels
     margin = config.site_strike_range_pct / 100
-    marked = [snap.spot, lv.call_wall, lv.put_wall, *([lv.flip] if lv.flip else [])]
+    levels = (snap.spot, lv.call_wall, lv.put_wall, lv.max_gamma, lv.flip)
+    marked = [level for level in levels if level is not None]
     low = min(snap.spot * (1 - margin), *marked)
     high = max(snap.spot * (1 + margin), *marked)
     shown = result.strikes.loc[low:high]
@@ -58,6 +59,8 @@ def make_view(result: GexResult, config: Config) -> dict:
         "call_wall_gex": _number(lv.call_wall_gex),
         "put_wall": _number(lv.put_wall),
         "put_wall_gex": _number(lv.put_wall_gex),
+        "max_gamma": _number(lv.max_gamma),
+        "max_gamma_gex": _number(lv.max_gamma_gex),
         "flip": _number(lv.flip),
         "all_flips": [_number(level) for level in lv.all_flips],
         "max_pain": _number(lv.max_pain),
@@ -157,7 +160,8 @@ def update(
         near = views["nearest"]
         print(
             f"{symbol}: {near['chain_time'][:16]} spot {near['spot']} net GEX {near['net_gex']} Cr, "
-            f"walls {near['call_wall']}/{near['put_wall']}, flip {near['flip']}"
+            f"call wall {near['call_wall']}, put wall {near['put_wall']}, max gamma {near['max_gamma']}, "
+            f"flip {near['flip']}"
         )
     if not updated:
         return []
