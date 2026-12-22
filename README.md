@@ -11,6 +11,9 @@ NSE option chain -> update_site.py -> site/data/*.json -> GitHub Pages
 
 Live site: <https://arjuns77.github.io/nse-gamma-levels/>
 
+Updates are run by **GitHub Actions**. NSE answered GitHub's servers when this was set up in December
+2026. The laptop schedule is there as a fallback and is off unless you turn it on.
+
 ## Set up your own copy
 
 Needs a free GitHub account, [Git](https://git-scm.com) and Python 3.11 or newer.
