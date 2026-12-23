@@ -83,6 +83,13 @@ def test_parse_chain_skips_padding_legs():
     assert (len(legs), legs.side[0], legs.strike[0], spot, asof.hour) == (1, "PE", 25000, 25465.2, 15)
 
 
+def test_parse_chain_refuses_another_expirys_contracts():
+    leg = {"expiryDate": "29-12-2026", "openInterest": 5, "lastPrice": 3, "impliedVolatility": 11}
+    records = {"timestamp": "22-Dec-2026 15:30:00", "underlyingValue": 100, "data": [{"strikePrice": 100, "CE": leg}]}
+    with pytest.raises(NSEError, match="when asked for 05-Jan-2027"):
+        parse_chain({"records": records}, date(2027, 1, 5))
+
+
 def test_lot_sizes_by_month_and_config_backup(config):
     text = "UNDERLYING ,SYMBOL ,DEC-26 ,JAN-27 \nNIFTY 50 ,NIFTY ,65 ,75 \n"
     assert parse_lot_sizes(text) == {"NIFTY": {"DEC-26": 65, "JAN-27": 75}}

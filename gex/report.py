@@ -33,6 +33,31 @@ def _signed(value: float) -> str:
     return f"{value:+,.0f}"
 
 
+def expiry_table(result: GexResult) -> str:
+    """Each expiry's share of the all-expiries figures, to compare with the nearest expiry alone."""
+    legs = result.legs
+    gross = legs["gex"].abs().sum()
+    lines = [
+        f"{result.snapshot.symbol}: GEX by expiry, Rs crore per 1% move",
+        f"{'Expiry':<13}{'Days':>7}{'Strikes':>9}{'Call OI':>12}{'Put OI':>12}"
+        f"{'Call GEX':>11}{'Put GEX':>11}{'Net GEX':>10}{'Share':>8}",
+    ]
+
+    def line(name: str, days: str, part) -> str:
+        calls, puts = part[part["side"] == "CE"], part[part["side"] == "PE"]
+        return (
+            f"{name:<13}{days:>7}{part['strike'].nunique():>9}{calls['oi'].sum():>12,.0f}{puts['oi'].sum():>12,.0f}"
+            f"{_signed(calls['gex'].sum()):>11}{_signed(puts['gex'].sum()):>11}{_signed(part['gex'].sum()):>10}"
+            f"{part['gex'].abs().sum() / gross:>8.1%}"
+        )
+
+    by_expiry = list(legs.groupby("expiry"))
+    lines += [line(f"{expiry:%d-%b-%Y}", f"{part['years'].iloc[0] * 365:.1f}", part) for expiry, part in by_expiry]
+    lines += ["", line("Nearest", "", by_expiry[0][1]), line("All", "", legs)]
+    lines.append("OI is in contracts. Days is the time to expiry used for that expiry's gamma. Share is of total gamma.")
+    return "\n".join(lines)
+
+
 def strike_text(strike: float | None) -> str:
     return "none" if strike is None else f"{strike:,.0f}"
 

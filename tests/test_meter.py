@@ -92,9 +92,9 @@ def test_each_day_keeps_its_latest_value(tmp_path):
     lines = path.read_text().splitlines()
     assert lines[0] == ",".join(meter.FIELDS)
     assert [line.split(",")[:2] + line.split(",")[4:] for line in lines[1:]] == [
-        ["2026-12-22", "BANKNIFTY", "7", ""],
-        ["2026-12-22", "NIFTY", "2", "9"],
-        ["2026-12-23", "NIFTY", "4", ""],
+        ["2026-12-22", "BANKNIFTY", "7", "", "live"],
+        ["2026-12-22", "NIFTY", "2", "9", "live"],
+        ["2026-12-23", "NIFTY", "4", "", "live"],
     ]
 
 

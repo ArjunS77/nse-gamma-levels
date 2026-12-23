@@ -105,8 +105,10 @@ pip install -r requirements.txt
 | `python main.py` | NIFTY and BANKNIFTY, nearest expiry: table, CSV and chart in `output/` |
 | `python main.py --symbol NIFTY --expiry 05-Jan-2027` | One index, a chosen expiry |
 | `python main.py --expiry all` | All expiries added together |
+| `python main.py --by-expiry` | Each expiry's strikes, OI, time and GEX, then nearest against all |
 | `python main.py --list-expiries` | Show the expiries NSE has |
 | `python main.py --loop` | Refresh every 5 minutes in market hours and log to `output/levels_log.csv` |
+| `python backfill.py` | Fill missing days in the meter's history from NSE's end-of-day files |
 | `python update_site.py --force` | Refresh the website's data on this computer only |
 | `python build_site.py` | Build the published site into `_site/` |
 | `python -m http.server 8765 --directory _site` | View it at <http://localhost:8765> |
@@ -150,10 +152,24 @@ Close to expiry it is usually next to spot, where calls and puts can nearly canc
 spot, holding each option's IV and OI fixed. The flip is where it crosses zero, nearest to spot.
 "Nearest" and "All expiries" have different flips, because later expiries add gamma of their own.
 
+**Why "Nearest" and "All expiries" are often close.** Gamma at spot shrinks as time to expiry grows, and most
+open interest is in the nearest expiry. On 23 December 2026 it held about 85% of NIFTY's total gamma, so the
+walls matched. Run `python main.py --by-expiry` to see the current split. Each expiry is fetched separately
+and uses its own time to expiry and lot size.
+
+**Net GEX moves a lot within a day.** It is a small difference between two large numbers. For a strike near
+spot, a small gap between the call's and the put's implied volatility can change the net figure by thousands
+of crore, or change its sign, with little change in open interest.
+
 **Net GEX meter** ranks the latest net GEX against the same index's last 90 trading days, counting its own
 day: 0 is the lowest and 100 the highest. "Nearest" and "All expiries" are each ranked against their own
 history. Each day's value is its last update, so during market hours a part-day value is ranked against
 closing ones. Days with no update are skipped, and until there are 90 days it uses what there is.
+
+Days before 22 December 2026 come from NSE's end-of-day files, marked `end-of-day file` in the history. Those
+files have no implied volatility, so it is solved from last prices. For 22 December this gave NIFTY +7,799 Cr
+against +8,012 recorded live, and BANKNIFTY +1,532 against +1,560. To fill days the updates missed, run
+`python backfill.py`, then commit and push the CSV. It never replaces a live value.
 
 | Percentile | Zone |
 |---|---|
@@ -187,6 +203,7 @@ Changing `refresh_minutes` only changes the wording on the page. The real times 
 | `update_site.py`, `gex/site_data.py`, `gex/publish.py` | Website data, history, pushing to GitHub |
 | `build_site.py` | The meter's reading, `latest.json`, `latest.txt` and the levels in the home page's HTML |
 | `gex/meter.py` | The Net GEX Meter: daily history, percentile and zones |
+| `backfill.py` | Fills gaps in the meter's history from NSE's end-of-day files |
 | `gex/participants.py` | Participant-wise open interest |
 | `site/` | The web page. `logic.js` has the rules, `app.js` draws it, Chart.js is in `vendor/` |
 | `gex/nse_client.py`, `gex/csv_source.py`, `gex/loader.py`, `gex/reference.py` | Getting data |

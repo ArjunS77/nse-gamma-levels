@@ -23,6 +23,7 @@ from .config import Config
 HOME = "https://www.nseindia.com"
 CHAIN_PAGE = f"{HOME}/option-chain"
 LOT_SIZE_URL = "https://nsearchives.nseindia.com/content/fo/fo_mktlots.csv"
+BHAVCOPY_URL = "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_{:%Y%m%d}_F_0000.csv.zip"
 PARTICIPANT_URL = "https://nsearchives.nseindia.com/content/nsccl/fao_participant_oi_{:%d%m%Y}.csv"
 
 PAGE_HEADERS = {
@@ -39,6 +40,10 @@ API_HEADERS = {"Accept": "application/json,text/plain,*/*", "Referer": CHAIN_PAG
 
 class NSEError(RuntimeError):
     """NSE could not be reached, refused the request, or sent unusable data."""
+
+
+class NotFound(NSEError):
+    """The address does not exist: NSE moved it, or there is no file for that day."""
 
 
 class NSEClient:
@@ -58,7 +63,8 @@ class NSEClient:
             session.get(url, timeout=self.config.timeout_seconds)
         return session
 
-    def _get(self, url: str, params: dict | None = None, want_json: bool = True):
+    def _get(self, url: str, params: dict | None = None, want: str = "json"):
+        """`want` is "json", "text" or "content" (bytes)."""
         problem = "no attempt made"
         for attempt in range(self.config.max_attempts):
             if attempt:
@@ -71,10 +77,10 @@ class NSEClient:
                     url, params=params, headers=API_HEADERS, timeout=self.config.timeout_seconds
                 )
                 if response.status_code == 404:
-                    raise NSEError(f"{url} returned 404. NSE may have moved this endpoint.")
+                    raise NotFound(f"{url} returned 404. NSE may have moved this endpoint.")
                 if response.status_code == 200:
-                    if not want_json:
-                        return response.text
+                    if want != "json":
+                        return getattr(response, want)
                     payload = response.json()
                     if payload:
                         return payload
@@ -116,10 +122,14 @@ class NSEClient:
     # -- Reference data -----------------------------------------------------
 
     def lot_sizes(self) -> dict[str, dict[str, int]]:
-        return parse_lot_sizes(self._get(LOT_SIZE_URL, want_json=False))
+        return parse_lot_sizes(self._get(LOT_SIZE_URL, want="text"))
 
     def participant_oi(self, day: date) -> str:
-        return self._get(PARTICIPANT_URL.format(day), want_json=False)
+        return self._get(PARTICIPANT_URL.format(day), want="text")
+
+    def bhavcopy(self, day: date) -> bytes:
+        """The zipped end-of-day file for every futures and options contract."""
+        return self._get(BHAVCOPY_URL.format(day), want="content")
 
     def holidays(self) -> list[date]:
         payload = self._get(f"{HOME}/api/holiday-master", {"type": "trading"})
@@ -138,6 +148,8 @@ def parse_chain(payload: dict, expiry: date) -> tuple[pd.DataFrame, float, datet
             leg = row.get(side)
             if not leg or not leg.get("expiryDate"):
                 continue  # NSE pads strikes that have no contract with a zeroed leg
+            if parse_expiry(leg["expiryDate"]) != expiry:
+                raise NSEError(f"NSE sent {leg['expiryDate']} contracts when asked for {expiry:%d-%b-%Y}")
             rows.append(
                 (
                     expiry,

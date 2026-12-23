@@ -1,7 +1,8 @@
 """The Net GEX Meter: where an index's net GEX ranks among its own recent trading days.
 
-update_site.py keeps one row per index per trading day. build_site.py turns the rows into a reading
-each time the site is published. Standard library only, because publishing installs nothing.
+update_site.py keeps one row per index per trading day, and backfill.py adds missed days. build_site.py
+turns the rows into a reading each time the site is published. Standard library only, because publishing
+installs nothing.
 """
 
 from __future__ import annotations
@@ -10,7 +11,8 @@ import csv
 from pathlib import Path
 
 HISTORY_FILE = "net_gex_history.csv"
-FIELDS = ["date", "symbol", "chain_time", "spot", "net_gex_nearest", "net_gex_all"]
+FIELDS = ["date", "symbol", "chain_time", "spot", "net_gex_nearest", "net_gex_all", "source"]
+LIVE, END_OF_DAY = "live", "end-of-day file"
 
 # A zone runs from the end of the one before it up to, but not including, its own end.
 ZONES = [
@@ -33,7 +35,7 @@ def read_history(path: Path) -> History:
         return {(row["date"], row["symbol"]): row for row in csv.DictReader(handle)}
 
 
-def record(path: Path, symbol: str, views: dict[str, dict]) -> None:
+def record(path: Path, symbol: str, views: dict[str, dict], source: str = LIVE) -> None:
     """Save the day's net GEX. A later run on the same day replaces the earlier value."""
     history = read_history(path)
     chain_time = views["nearest"]["chain_time"]
@@ -42,6 +44,7 @@ def record(path: Path, symbol: str, views: dict[str, dict]) -> None:
     if row and row["chain_time"] > chain_time:
         return
     new = {"date": key[0], "symbol": symbol, "chain_time": chain_time, "spot": views["nearest"]["spot"]}
+    new["source"] = source
     new |= {f"net_gex_{name}": view["net_gex"] for name, view in views.items()}
     history[key] = {**row, **new}  # keeps the day's earlier all-expiries value if this run has none
     temporary = path.with_suffix(".tmp")

@@ -129,6 +129,22 @@ def test_flip_is_a_real_zero_between_put_and_call_strikes(config):
     assert abs(at) < 1e-3 * abs(above)
 
 
+def test_all_expiries_is_the_sum_of_each_one_at_its_own_time(config):
+    later = date(2027, 3, 30)
+    near = snapshot([(98, "PE", 700, 18), (103, "CE", 1000, 15)])
+    far = near.legs.assign(expiry=later, oi=[400.0, 900.0])
+    lots = {EXPIRY: 10, later: 10}
+    both = ChainSnapshot("TEST", 100.0, ASOF, pd.concat([near.legs, far], ignore_index=True), "test")
+    combined = analyse(both, lots, config)
+    alone = [analyse(ChainSnapshot("TEST", 100.0, ASOF, legs, "test"), lots, config) for legs in (near.legs, far)]
+    assert combined.levels.net_gex == pytest.approx(sum(result.levels.net_gex for result in alone))
+    years = combined.legs.groupby("expiry")["years"].unique()
+    assert [list(values) for values in years] == [[years_to_expiry(e, ASOF)] for e in (EXPIRY, later)]
+    # Using the nearest expiry's time for both would give a clearly different total.
+    wrong = combined.legs.assign(years=years_to_expiry(EXPIRY, ASOF))
+    assert abs(total_gex(wrong, 100, config.risk_free_rate)[0] / combined.levels.net_gex - 1) > 0.05
+
+
 def test_later_expiries_move_the_flip(config):
     # Why the site's Nearest and All expiries views show different zero gamma at the same spot.
     later = date(2027, 1, 5)

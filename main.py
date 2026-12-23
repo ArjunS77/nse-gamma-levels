@@ -23,6 +23,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--symbol", nargs="+", metavar="NAME", help="indices to run (default: from config.toml)")
     p.add_argument("--expiry", default="nearest", help="nearest (default), all, or a date like 29-Dec-2026")
     p.add_argument("--list-expiries", action="store_true", help="show the available expiries and exit")
+    p.add_argument("--by-expiry", action="store_true", help="show each expiry's OI and GEX, then nearest against all")
     p.add_argument("--csv", nargs="+", type=Path, metavar="FILE", help="use CSVs downloaded from NSE")
     p.add_argument("--spot", type=float, help="index level for --csv (one symbol only)")
     p.add_argument("--asof", help="when the CSV was taken, IST, like '2026-12-22 15:30'")
@@ -35,6 +36,8 @@ def parse_args() -> argparse.Namespace:
     args = p.parse_args()
     if args.loop and args.csv:
         p.error("--loop needs live data, so it cannot be used with --csv")
+    if args.by_expiry:
+        args.expiry = "all"
     if args.interval is not None and args.interval <= 0:
         p.error("--interval must be more than 0")
     return args
@@ -90,7 +93,7 @@ class App:
             print(f"Market is closed ({run_time:%a %d-%b-%Y %H:%M} IST). Using the latest available chain.\n")
         print(report.summary_table(results))
         for result in results:
-            print("\n" + report.strike_table(result))
+            print("\n" + (report.expiry_table(result) if self.args.by_expiry else report.strike_table(result)))
         print("\nNotes")
         for result in results:
             for note in report.notes(result):
