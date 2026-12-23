@@ -11,6 +11,16 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 @dataclass
+class IntradaySettings:
+    move_scale: float  # brings the band to what the index actually did, so that about 68% of closes fall inside
+    move_shape: list[float]  # share of a session's variance still to come, at evenly spaced times from open to close
+    session_share: float  # share of a day's variance that falls between the open and the close, not overnight
+    spot_move: float  # usual move between two updates of the page, as a fraction
+    iv_move: float
+    similar_days: int  # how many past days at a similar time to expiry the meter needs
+
+
+@dataclass
 class Config:
     symbols: list[str]
     output_dir: Path
@@ -35,6 +45,7 @@ class Config:
     site_stale_minutes: int
     site_strike_range_pct: float
     meter_lookback_days: int
+    intraday: IntradaySettings
 
 
 def _path(value: str) -> Path:
@@ -76,4 +87,5 @@ def load_config(path: Path | None = None) -> Config:
         site_stale_minutes=int(site["stale_minutes"]),
         site_strike_range_pct=float(site["strike_range_pct"]),
         meter_lookback_days=lookback,
+        intraday=IntradaySettings(similar_days=int(raw["meter"]["similar_days"]), **raw["intraday"]),
     )

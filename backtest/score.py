@@ -2,6 +2,7 @@
 
   python backtest/score.py DATA tune     choose the settings on the first 60 sessions and save them to tuned.json
   python backtest/score.py DATA check    apply the saved settings to the last 30 sessions
+  python backtest/score.py DATA all      all 90 together, and other hold and break distances, for reference
 """
 
 from __future__ import annotations
@@ -16,8 +17,8 @@ import pandas as pd
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
 
+from candidates import best_level  # noqa: E402
 from closes import read_closes  # noqa: E402
-from gex import intraday  # noqa: E402
 
 TUNED = HERE / "tuned.json"
 SYMBOLS, SIDES = ("NIFTY", "BANKNIFTY"), ("call", "put")
@@ -80,7 +81,7 @@ def level_of(row, kind: str, side: str, view: str, lead: float = 1.0):
         size = size[(size.index >= spot) if side == "call" else (size.index <= spot)]
         size = size[abs(size.index - spot) <= em]
         return (float(size.idxmax()) if len(size) and size.max() > 0 else np.nan), np.nan, np.nan
-    best = intraday.best_level(net, spot, side, near=em, reach=em if kind == "inner" else None)
+    best = best_level(net, spot, side, near=em, reach=em if kind == "inner" else None)
     if best is None or best.lead < lead:
         return np.nan, np.nan, np.nan
     return best.strike, best.share, best.lead
@@ -194,12 +195,19 @@ def main() -> None:
                 print(f"  {view:8} lead {lead:<5} shown {shown:4.0%}, resolved {r['n'][2:4].sum():3.0f}, hold {r['wall'][1]:.1%}, gain {100 * gain:+.1f}")
         tuned["inner_view"], tuned["inner_lead"] = max(grid, key=grid.get)
     else:
-        period, tuned = "last", json.loads(TUNED.read_text())
+        period, tuned = {"check": "last", "all": "both"}[mode], json.loads(TUNED.read_text())
     inner = (tuned["inner_view"], tuned["inner_lead"])
     kinds = {
         "Outer walls, nearest": ("outer", "nearest", 1.0), "Outer walls, all expiries": ("outer", "all", 1.0),
         f"Inner walls, {inner[0]}, lead {inner[1]}": ("inner", *inner), "Activity levels, nearest": ("activity", "nearest", 1.0),
     }  # fmt: skip
+    if mode == "all":
+        for room in (0.15, BARRIER, 0.40):
+            print(f"\n===== Holds or breaks after {room} expected daily moves =====")
+            for name, args in kinds.items():
+                total, shown, _ = test_level(data, period, *args, room=room)
+                show(name, compare(total), shown)
+        return
     details = {}
     for name, args in kinds.items():
         total, shown, details[name] = test_level(data, period, *args)

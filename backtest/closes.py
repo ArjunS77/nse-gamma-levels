@@ -19,9 +19,10 @@ import pandas as pd
 
 LEGS = ["expiry", "strike", "sign", "oi", "lot_size", "years", "iv", "gex"]
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+sys.path[:0] = [str(ROOT), str(ROOT / "backtest")]
 
 from backfill import chain_at_close, read_bhavcopy  # noqa: E402
+from candidates import activity  # noqa: E402
 from gex import intraday  # noqa: E402
 from gex.clock import MarketCalendar  # noqa: E402
 from gex.config import load_config  # noqa: E402
@@ -47,10 +48,10 @@ def one_close(job) -> None:
         first = chain.expiries[0]
         nearest = analyse(replace(chain, legs=chain.legs[chain.legs["expiry"] == first]), lots, config)
         spot = chain.spot
-        move = intraday.expected_move(everything.legs, spot, chain.asof, cal)
+        move = intraday.expected_move(everything.legs, spot, chain.asof, cal, config.risk_free_rate, config.intraday)
         row = {
             "day": path.stem, "symbol": symbol, "spot": spot, "expiry": first, "iv": move.iv, "em": move.daily,
-            "sessions_to_expiry": intraday.sessions_left(first, chain.asof, cal),
+            "sessions_to_expiry": intraday.sessions_after(chain.asof, first, cal),
             "monthly": intraday.is_monthly(first, chain.expiries),
             "split": intraday.split_by_expiry(everything.legs),
         }  # fmt: skip
@@ -59,7 +60,7 @@ def one_close(job) -> None:
                 "net": result.strikes["net_gex"],
                 "call_wall": result.levels.call_wall, "put_wall": result.levels.put_wall,
                 "flip": result.levels.flip,
-                "activity": intraday.activity(result.legs, spot),
+                "activity": activity(result.legs, spot),
                 "legs": result.legs.loc[result.legs["oi"] > 0, LEGS] if name == "all" else None,
             }  # fmt: skip
         rows.append(row)

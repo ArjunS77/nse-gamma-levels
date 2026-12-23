@@ -3,7 +3,7 @@
   python backfill.py              fill the last 90 trading days (the meter's lookback)
   python backfill.py --days 120   fill further back
 
-Only missing days are filled, so live values are never replaced and it is safe to run again. The files
+Only days that are missing, or saved before total GEX was recorded, are filled. It is safe to run again. The files
 have no implied volatility, so it is solved from each option's last price, as the calculator already does
 when NSE gives none. For 22 December 2026 this came within 1% of the value from the live chain.
 """
@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from gex import meter
+from gex import intraday, meter
 from gex.chain import LEG_COLUMNS, ChainSnapshot
 from gex.clock import IST, MarketCalendar, expiry_datetime, now_ist
 from gex.config import ROOT, Config, load_config
@@ -62,17 +62,20 @@ def chain_at_close(options: pd.DataFrame, symbol: str, day: date, config: Config
     return ChainSnapshot(symbol, float(rows["UndrlygPric"].iloc[0]), asof, legs, "NSE end-of-day file"), lots
 
 
-def day_views(chain: ChainSnapshot, lots: dict, config: Config) -> dict[str, dict]:
+def day_views(chain: ChainSnapshot, lots: dict, config: Config, calendar: MarketCalendar) -> dict[str, dict]:
     first = chain.expiries[0]
     chains = {"nearest": replace(chain, legs=chain.legs[chain.legs["expiry"] == first]), "all": chain}
-    return {
-        name: {
+    views = {}
+    for name, part in chains.items():
+        balance = intraday.balance(analyse(part, lots, config).legs["gex"])
+        views[name] = {
             "chain_time": chain.asof.isoformat(),
             "spot": chain.spot,
-            "net_gex": round(analyse(part, lots, config).levels.net_gex, 2),
+            "sessions_to_expiry": intraday.sessions_after(chain.asof, first, calendar),
+            "net_gex": round(balance["net"], 2),
+            "gross_gex": round(balance["gross"], 2),
         }
-        for name, part in chains.items()
-    }
+    return views
 
 
 def fill(
@@ -82,7 +85,7 @@ def fill(
     have = meter.read_history(path)
     added, covered, day = 0, 0, today
     while covered < days:
-        missing = [symbol for symbol in config.symbols if (day.isoformat(), symbol) not in have]
+        missing = [symbol for symbol in config.symbols if not meter.is_complete(have.get((day.isoformat(), symbol)))]
         if not calendar.is_trading_day(day):
             pass
         elif not missing:
@@ -91,7 +94,7 @@ def fill(
             try:
                 options = read_bhavcopy(client.bhavcopy(day))
                 for symbol in missing:
-                    views = day_views(*chain_at_close(options, symbol, day, config), config)
+                    views = day_views(*chain_at_close(options, symbol, day, config), config, calendar)
                     meter.record(path, symbol, views, meter.END_OF_DAY)
                     print(f"{day} {symbol}: nearest {views['nearest']['net_gex']:+,.0f}, all {views['all']['net_gex']:+,.0f}")
                 added += 1

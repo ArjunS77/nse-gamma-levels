@@ -10,6 +10,7 @@ const LINE = colour("line");
 const POSITIVE = colour("positive");
 const NEGATIVE = colour("negative");
 const FLIP = colour("flip");
+const MOVE = colour("move");
 
 Chart.defaults.color = MUTED;
 Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
@@ -91,18 +92,27 @@ function drawCard(card) {
   card.find(".expiry").textContent =
     card.view === "all"
       ? `All ${data.expiry_count} expiries combined, from ${L.dayLabel(data.expiry, true)}`
-      : `Expiry ${L.dayLabel(data.expiry, true)}`;
+      : `Expiry ${L.dayLabel(data.expiry, true)}, ${data.monthly ? "monthly" : "weekly"}`;
   card.find(".spot").textContent = L.price(data.spot);
 
-  const mood = L.regime(data.net_gex);
-  card.find(".regime").className = `regime ${mood.key}`;
-  card.find(".regime-icon").textContent = mood.icon;
-  card.find(".regime-name").textContent = mood.name;
-  card.find(".regime-text").textContent = mood.text;
+  const { zone, name, text } = data.meter;
+  card.find(".regime").className = `regime ${zone}`;
+  card.find(".regime-icon").textContent = { positive: "+", negative: "−", neutral: "0" }[zone];
+  card.find(".regime-name").textContent = name;
+  card.find(".regime-text").textContent = text;
   card.find(".net-gex").textContent = `${L.signed(data.net_gex)} Cr`;
+  card.find(".net-share").textContent = `${L.share(data.ratio)} of total GEX`;
+
+  const move = L.moveBand(data);
+  card.find(".move-title").textContent = move.title;
+  card.find(".move-band").textContent = move.band;
+  card.find(".move-note").textContent = move.low == null
+    ? "Aims to contain the end of the session about two days in three."
+    : `±${L.level(move.points)} points from spot. Aims to contain the end of the session about two days in three.`;
 
   drawLevels(card, data);
   drawMeter(card, data);
+  drawSplit(card, views);
   drawBars(card, data);
   drawDay(card);
 }
@@ -127,7 +137,8 @@ function drawLevels(card, data) {
   fillTiles(card.find(".levels"), [
     ["Call wall", L.level(data.call_wall), L.distance(data.call_wall, data.spot, "None above spot"), POSITIVE],
     ["Put wall", L.level(data.put_wall), L.distance(data.put_wall, data.spot, "None below spot"), NEGATIVE],
-    ["Zero gamma", L.level(data.flip), L.distance(data.flip, data.spot, "None within 10% of spot"), FLIP],
+    ["Zero gamma", data.flip == null ? "–" : `${L.level(data.flip_low)}–${L.level(data.flip_high)}`,
+      data.flip == null ? "None within 10% of spot" : `Crosses at ${L.level(data.flip)}`, FLIP],
     ["Max gamma strike", L.level(data.max_gamma), L.distance(data.max_gamma, data.spot, "Not available"), "diamond"],
     ["Max pain", L.level(data.max_pain), L.distance(data.max_pain, data.spot)],
     ["Put-call ratio", L.ratio(data.pcr_oi), "By open interest"],
@@ -135,24 +146,53 @@ function drawLevels(card, data) {
 }
 
 function drawMeter(card, data) {
-  const { percentile, days, lookback, zone, name, text, note } = data.meter;
-  const known = percentile != null;
+  const { percentile, days, sessions, zone, name, text } = data.meter;
+  const width = data.neutral_width;
   const gauge = card.find(".gauge");
-  gauge.classList.toggle("empty", !known);
-  gauge.setAttribute("aria-label", known ? `${name}: percentile ${percentile} on a dial from 0 to 100` : name);
-  // The dial's middle, 50, is straight up. Each percentile is 1.8 of its 180 degrees.
-  if (known) card.find(".needle").setAttribute("transform", `rotate(${(percentile - 50) * 1.8})`);
+  gauge.setAttribute("aria-label", `${name}: ${L.share(data.ratio)} on a dial from −30% to +30%`);
+  const [left, right] = [L.dialAt(-width), L.dialAt(width)];
+  for (const [part, from, to] of [["negative", 0, left], ["neutral", left, right], ["positive", right, 100]]) {
+    const arc = gauge.querySelector(`path.${part}`);
+    arc.setAttribute("stroke-dasharray", `${Math.max(to - from - 0.6, 0)} 200`);
+    arc.setAttribute("stroke-dashoffset", String(-from - 0.3));
+  }
+  // The dial's middle, 50, is straight up. Each step is 1.8 of its 180 degrees.
+  card.find(".needle").setAttribute("transform", `rotate(${(L.dialAt(data.ratio) - 50) * 1.8})`);
   const title = card.find(".meter-name");
-  title.textContent = name;
-  if (known) title.prepend(element("i", "", `box ${zone}`));
+  title.textContent = `${name}, ${L.share(data.ratio)}`;
+  title.prepend(element("i", "", `box ${zone}`));
   card.find(".meter-text").textContent = text;
-  card.find(".meter-note").textContent = note;
+  const ranked = percentile != null;
+  card.find(".meter-note").textContent = ranked
+    ? `Higher than on ${percentile}% of the ${days} past days with ${L.sessionSpan(sessions)} to expiry.`
+    : "There are no past days to compare it with yet.";
   fillTiles(card.find(".meter-facts"), [
     ["Net GEX", `${L.signed(data.net_gex)} Cr`, "Per 1% move"],
-    ["Percentile", known ? String(percentile) : "–", "0 lowest, 100 highest"],
-    ["Lookback", `${lookback} days`, days < lookback ? `Based on ${days} day${days === 1 ? "" : "s"}` : "Trading days"],
+    ["Net / total", L.share(data.ratio), "Net ÷ (calls + puts)"],
+    ["Neutral zone", `±${(width * 100).toFixed(1)}%`, "Usual half-hour change"],
     ["Latest data", L.dayLabel(L.istParts(Date.parse(data.chain_time)).date, true), ""],
   ]);
+}
+
+function drawSplit(card, views) {
+  const split = views.all?.split;
+  card.find(".split").hidden = !split;
+  if (!split) return;
+  const { expiry, monthly } = views.nearest;
+  const names = { nearest: `Nearest (${L.dayLabel(expiry)})`, all: `All ${views.all.expiry_count}`, later: "All but nearest" };
+  card.find(".split tbody").replaceChildren(
+    ...Object.entries(names).map(([key, name]) => {
+      const row = element("tr");
+      const head = element("th", name);
+      head.scope = "row";
+      const { net_gex, ratio, share } = split[key];
+      row.append(head, ...[`${L.signed(net_gex)} Cr`, L.share(ratio), `${(share * 100).toFixed(0)}%`].map((text) => element("td", text)));
+      return row;
+    }),
+  );
+  card.find(".split-note").textContent = monthly
+    ? `The nearest expiry, ${L.dayLabel(expiry)}, is also the monthly one.`
+    : `The nearest expiry, ${L.dayLabel(expiry)}, is a weekly one.`;
 }
 
 function refreshAges() {
@@ -191,6 +231,13 @@ const levelLines = {
   afterDatasetsDraw(chart, _args, options) {
     const { ctx, chartArea: area, scales } = chart;
     const marks = options.marks ?? [];
+    ctx.save();
+    for (const { low, high, colour: fill } of options.bands ?? []) {
+      const top = scales.y.getPixelForValue(high);
+      ctx.fillStyle = fill;
+      ctx.fillRect(area.left, top, area.right - area.left, scales.y.getPixelForValue(low) - top);
+    }
+    ctx.restore();
     const lineAt = marks.map((mark) => scales.y.getPixelForValue(mark.at));
     const textAt = L.spread(lineAt, 30, area.top + 14, area.bottom - 14);
     ctx.save();
@@ -243,6 +290,9 @@ function drawBars(card, data) {
   const strikes = points.map((point) => point.y);
   const step = Math.min(...strikes.slice(1).map((strike, i) => strike - strikes[i]));
   const marks = levelMarks(data);
+  const move = L.moveBand(data);
+  card.find(".band-key").hidden = move.low == null;
+  const bands = move.low == null ? [] : [{ low: move.low, high: move.high, colour: MOVE }];
   const config = {
     type: "bar",
     data: {
@@ -270,7 +320,7 @@ function drawBars(card, data) {
         },
       },
       plugins: {
-        levelLines: { marks, maxGamma: data.max_gamma },
+        levelLines: { marks, bands, maxGamma: data.max_gamma },
         tooltip: {
           callbacks: {
             title: ([item]) => `Strike ${L.level(item.raw.y)}${item.raw.y === data.max_gamma ? ", max gamma" : ""}`,

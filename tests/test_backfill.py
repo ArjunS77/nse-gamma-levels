@@ -44,10 +44,10 @@ class FakeClient:
 
 @pytest.fixture
 def calendar(config):
-    return MarketCalendar(config.market_open, config.market_close, {date(2026, 12, 18)})
+    return MarketCalendar(config.market_open, config.market_close, {date(2026, 12, 18), date(2026, 12, 25)})
 
 
-def test_chain_at_the_close(config):
+def test_chain_at_the_close(config, calendar):
     options = backfill.read_bhavcopy(bhavcopy())
     chain, lots = backfill.chain_at_close(options, "NIFTY", EXPIRY_DAY, config)
     assert chain.expiries == [date(2026, 12, 29), date(2027, 1, 25)]  # the one that just expired is gone
@@ -55,14 +55,16 @@ def test_chain_at_the_close(config):
     legs = chain.legs.set_index(["expiry", "strike", "side"])
     assert legs.loc[(date(2026, 12, 29), 24900.0, "PE"), "oi"] == 2000  # contracts, not units
     assert legs.loc[(date(2026, 12, 29), 25200.0, "CE"), "ltp"] == 0  # its old price is not used
-    views = backfill.day_views(chain, lots, config)
+    views = backfill.day_views(chain, lots, config, calendar)
+    assert views["nearest"]["sessions_to_expiry"] == 4  # 23, 24, 28 and 29 December
+    assert views["all"]["gross_gex"] > views["nearest"]["gross_gex"] > 0
     assert views["nearest"]["net_gex"] != views["all"]["net_gex"]
     assert views["all"]["chain_time"] == "2026-12-22T15:30:00+05:30"
 
 
 def test_fills_only_missing_trading_days(config, calendar, tmp_path):
     path, client = tmp_path / "history.csv", FakeClient(closed=[date(2026, 12, 17)])
-    live = {"nearest": {"chain_time": "2026-12-21T15:30:00+05:30", "spot": 1, "net_gex": 123.0}}
+    live = {"nearest": {"chain_time": "2026-12-21T15:30:00+05:30", "spot": 1, "net_gex": 123.0, "gross_gex": 500.0, "sessions_to_expiry": 1}}
     for symbol in config.symbols:
         meter.record(path, symbol, live)
     today = date(2026, 12, 23)

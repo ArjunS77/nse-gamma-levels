@@ -2,7 +2,7 @@
 
   latest.json               the current view of each index, with GEX by strike
   history/YYYY-MM-DD.json   every snapshot's levels for one day
-  net_gex_history.csv       one net GEX value per index per day, for the Net GEX Meter
+  net_gex_history.csv       net and total GEX per index per day, for the Net GEX Meter
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import meter, participants
+from . import intraday, meter, participants
 from .chain import ChainSnapshot
 from .clock import MarketCalendar, now_ist
 from .config import Config
@@ -39,9 +39,14 @@ def _number(value, digits: int = 2) -> float | None:
     return int(rounded) if rounded.is_integer() else rounded
 
 
-def make_view(result: GexResult, config: Config) -> dict:
+def make_view(result: GexResult, config: Config, calendar: MarketCalendar) -> dict:
     """Everything the page shows for one index and one choice of expiry."""
     snap, lv = result.snapshot, result.levels
+    rate, settings, nearest = config.risk_free_rate, config.intraday, snap.expiries[0]
+    balance = intraday.balance(result.legs["gex"])
+    width = intraday.neutral_width(result.legs, snap.spot, rate, settings)
+    flip_low, flip_high = intraday.zero_gamma_range(result.legs, lv.flip, width, rate)
+    move = intraday.expected_move(result.legs, snap.spot, snap.asof, calendar, rate, settings)
     margin = config.site_strike_range_pct / 100
     levels = (snap.spot, lv.call_wall, lv.put_wall, lv.max_gamma, lv.flip)
     marked = [level for level in levels if level is not None]
@@ -50,12 +55,19 @@ def make_view(result: GexResult, config: Config) -> dict:
     shown = result.strikes.loc[low:high]
     return {
         "chain_time": snap.asof.isoformat(),
-        "expiry": snap.expiries[0].isoformat(),
+        "expiry": nearest.isoformat(),
         "expiry_count": len(snap.expiries),
+        "sessions_to_expiry": _number(
+            intraday.session_left(snap.asof, calendar) + intraday.sessions_after(snap.asof, nearest, calendar)
+        ),
         "spot": _number(snap.spot),
+        "expected_move": move and {"points": _number(move.points), "next_session": move.next_session},
         "net_gex": _number(lv.net_gex),
         "call_gex": _number(lv.call_gex),
         "put_gex": _number(lv.put_gex),
+        "gross_gex": _number(balance["gross"]),
+        "ratio": _number(balance["ratio"], 4),
+        "neutral_width": _number(width, 4),
         "call_wall": _number(lv.call_wall),
         "call_wall_net_gex": _number(lv.call_wall_net_gex),
         "put_wall": _number(lv.put_wall),
@@ -63,6 +75,8 @@ def make_view(result: GexResult, config: Config) -> dict:
         "max_gamma": _number(lv.max_gamma),
         "max_gamma_gex": _number(lv.max_gamma_gex),
         "flip": _number(lv.flip),
+        "flip_low": _number(flip_low),
+        "flip_high": _number(flip_high),
         "all_flips": [_number(level) for level in lv.all_flips],
         "max_pain": _number(lv.max_pain),
         "pcr_oi": _number(lv.pcr_oi, 3),
@@ -75,14 +89,29 @@ def make_view(result: GexResult, config: Config) -> dict:
     }
 
 
-def fetch_views(symbol: str, config: Config, client: NSEClient, now=now_ist) -> dict[str, dict]:
+def split_view(result: GexResult) -> dict:
+    """Nearest expiry, all of them, and all but the nearest, with the nearest one's share of total GEX."""
+    parts = intraday.split_by_expiry(result.legs)
+    total = parts["all"]["gross"]
+    return {
+        name: {
+            "net_gex": _number(part["net"]),
+            "ratio": _number(part["ratio"], 4),
+            "share": _number(part["gross"] / total if total else 0.0, 4),
+        }
+        for name, part in parts.items()
+    }
+
+
+def fetch_views(symbol: str, config: Config, client: NSEClient, calendar: MarketCalendar, now=now_ist) -> dict[str, dict]:
     """The nearest-expiry view, plus all expiries combined if NSE returns every one."""
     expiries = choose_expiries(client.expiries(symbol), "all", now())
     lots, warning = lot_sizes_for(config, client, symbol, expiries)
     if warning:
         print(f"{symbol}: {warning}")
     nearest = client.chain(symbol, expiries[:1])
-    views = {"nearest": make_view(analyse(nearest, {expiries[0]: lots[expiries[0]]}, config), config)}
+    views = {"nearest": make_view(analyse(nearest, {expiries[0]: lots[expiries[0]]}, config), config, calendar)}
+    views["nearest"]["monthly"] = intraday.is_monthly(expiries[0], expiries)
     try:
         legs = [nearest.legs]
         if len(expiries) > 1:
@@ -91,7 +120,8 @@ def fetch_views(symbol: str, config: Config, client: NSEClient, now=now_ist) -> 
         combined = ChainSnapshot(
             symbol, nearest.spot, nearest.asof, pd.concat(legs, ignore_index=True), nearest.source
         )
-        views["all"] = make_view(analyse(combined, lots, config), config)
+        result = analyse(combined, lots, config)
+        views["all"] = make_view(result, config, calendar) | {"split": split_view(result)}
     except NSEError as error:
         print(f"{symbol}: the all-expiries view was not updated ({error})")
     return views
@@ -146,12 +176,12 @@ def update(
     updated = []
     for symbol in config.symbols:
         try:
-            views = fetch_views(symbol, config, client, now)
+            views = fetch_views(symbol, config, client, calendar, now)
             while calendar.is_open(now()) and _day(views) != now().date().isoformat() and patience > 0:
                 print(f"{symbol}: NSE is still showing {_day(views)}. Trying again in a minute.")
                 patience -= 1
                 sleep(60)
-                views = fetch_views(symbol, config, client, now)
+                views = fetch_views(symbol, config, client, calendar, now)
         except (NSEError, CSVError, ValueError) as error:
             print(f"{symbol} failed: {error}")
             continue

@@ -35,7 +35,19 @@ backoff_seconds = 2           # waits 2, 4, 8... seconds between attempts
 pause_seconds = 0.7           # gap between calls when fetching several expiries
 
 [meter]
-lookback_days = 90            # trading days the Net GEX Meter ranks today against, e.g. 60 or 120
+lookback_days = 90            # how far back the Net GEX Meter looks, in trading days, e.g. 60 or 120
+similar_days = 20             # it ranks against at least this many past days at a similar time to expiry
+
+[intraday]                    # measured by backtest/ on 13 Aug to 9 Nov 2026; see backtest/RESULTS.md
+move_scale = 0.642            # expected move: options price in more than the index moves in a session
+session_share = 0.71          # part of a day's variance that falls between the open and the close
+spot_move = 0.00143           # usual 30-minute move in the index; sets the neutral zone
+iv_move = 0.0093              # usual 30-minute move in India VIX, as a share of itself
+# Share of a session's variance still to come, at 26 evenly spaced times from the open to the close.
+move_shape = [
+  1.000, 0.840, 0.763, 0.708, 0.658, 0.605, 0.564, 0.532, 0.500, 0.469, 0.438, 0.413, 0.384,
+  0.360, 0.334, 0.306, 0.271, 0.243, 0.217, 0.181, 0.146, 0.114, 0.084, 0.054, 0.029, 0.000,
+]
 
 [site]
 refresh_minutes = 30          # how often the schedule runs; shown on the page
