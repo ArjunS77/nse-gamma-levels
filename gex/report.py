@@ -142,7 +142,7 @@ def strike_table(result: GexResult, count: int = 8) -> str:
 def notes(result: GexResult) -> list[str]:
     symbol, mix = result.snapshot.symbol, result.iv_mix
     parts = [f"{share:.1%} {name}" for name, share in sorted(mix.items(), key=lambda kv: -kv[1]) if share > 0]
-    found = [f"{symbol}: from {result.snapshot.source}. IV by open interest: {', '.join(parts)}."]
+    found = [f"{symbol}: from {result.snapshot.source}. One IV per strike, by open interest: {', '.join(parts)}."]
     if len(result.snapshot.expiries) > 1:
         found.append(f"{symbol}: max pain and put-call ratios combine open interest from all expiries.")
     others = [level for level in result.levels.all_flips if level != result.levels.flip]

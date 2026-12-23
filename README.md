@@ -138,8 +138,15 @@ after a 1% move. NSE reports open interest in contracts, hence the lot size.
 **Gamma** is Black-Scholes with a 6.5% rate and calendar time to 15:30 IST on expiry day, measured
 from the chain's own timestamp. It has a floor of 5 minutes so that it stays finite at expiry.
 
-**Implied volatility** is NSE's. If NSE has none, it is solved from the last price, then taken from
-the other side (call or put) of the same strike, then interpolated from neighbouring strikes.
+**Implied volatility** starts from NSE's figure for each option, or is solved from the last price if NSE has
+none. The call's and the put's are then combined into one IV per strike and expiry. If only one side has an
+IV, both use it. If neither does, it is interpolated from neighbouring strikes.
+
+A call and a put at the same strike should have the same IV. They differ mostly because the index and the
+option prices are slightly out of step: at the close on 23 December 2026, option prices implied a NIFTY level
+38 points below the index. That pushes the two IVs apart, each in proportion to its own delta. Weighting each
+side by the other side's delta cancels it. This is an even average near spot, and further away it relies on
+the out-of-the-money side, whose IV is more reliable.
 
 **Net GEX at a strike** is its call GEX minus its put GEX. **Call wall** is the strike with the largest
 positive net GEX at or above spot. **Put wall** is the strike with the largest negative net GEX at or
@@ -157,19 +164,18 @@ open interest is in the nearest expiry. On 23 December 2026 it held about 85% of
 walls matched. Run `python main.py --by-expiry` to see the current split. Each expiry is fetched separately
 and uses its own time to expiry and lot size.
 
-**Net GEX moves a lot within a day.** It is a small difference between two large numbers. For a strike near
-spot, a small gap between the call's and the put's implied volatility can change the net figure by thousands
-of crore, or change its sign, with little change in open interest.
+**Net GEX can move a lot within a day.** It is a small difference between two large numbers, so modest changes
+in spot or open interest can change it by thousands of crore.
 
 **Net GEX meter** ranks the latest net GEX against the same index's last 90 trading days, counting its own
 day: 0 is the lowest and 100 the highest. "Nearest" and "All expiries" are each ranked against their own
 history. Each day's value is its last update, so during market hours a part-day value is ranked against
 closing ones. Days with no update are skipped, and until there are 90 days it uses what there is.
 
-Days before 22 December 2026 come from NSE's end-of-day files, marked `end-of-day file` in the history. Those
-files have no implied volatility, so it is solved from last prices. For 22 December this gave NIFTY +7,799 Cr
-against +8,012 recorded live, and BANKNIFTY +1,532 against +1,560. To fill days the updates missed, run
-`python backfill.py`, then commit and push the CSV. It never replaces a live value.
+Days before 23 December 2026 come from NSE's end-of-day files, marked `end-of-day file` in the history. Those
+files have no implied volatility, so it is solved from last prices. For 22 December's nearest expiry this gives
+NIFTY +6,990 Cr against +6,960 from the live chain, and BANKNIFTY +1,423 against +1,417. To fill days the
+updates missed, run `python backfill.py`, then commit and push the CSV. It never replaces a live value.
 
 | Percentile | Zone |
 |---|---|

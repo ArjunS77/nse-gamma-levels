@@ -5,7 +5,7 @@
 
 Only missing days are filled, so live values are never replaced and it is safe to run again. The files
 have no implied volatility, so it is solved from each option's last price, as the calculator already does
-when NSE gives none. On 22 December 2026 this came within 6% of the value recorded live.
+when NSE gives none. For 22 December 2026 this came within 1% of the value from the live chain.
 """
 
 from __future__ import annotations

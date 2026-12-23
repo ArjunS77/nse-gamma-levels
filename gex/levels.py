@@ -102,12 +102,14 @@ def leg_gex(legs: pd.DataFrame, spot: float, gamma) -> pd.Series:
 
 
 def fill_iv(legs: pd.DataFrame, spot: float, rate: float) -> None:
-    """Add `iv` (decimal) and `iv_source` columns, trying the best source first.
+    """Add `iv` (decimal), the same for the call and put of a strike and expiry, and `iv_source`.
+
+    Each option's own IV comes from the best source it has, then the two sides are combined:
 
     1. nse           the IV NSE publishes for that option
     2. last price    solved from the last traded price
-    3. other side    the call's or put's IV at the same strike and expiry
-    4. interpolated  between neighbouring strikes of the same expiry
+    3. other side    it has none, so the strike uses only the other side's IV
+    4. interpolated  neither side has one, so it comes from neighbouring strikes of the same expiry
     """
     iv = (legs["nse_iv"] / 100).where(legs["nse_iv"] > 0)
     source = pd.Series(np.where(iv.notna(), "nse", ""), index=legs.index)
@@ -122,9 +124,9 @@ def fill_iv(legs: pd.DataFrame, spot: float, rate: float) -> None:
         legs["ltp"], spot, legs["strike"], legs["years"], rate, legs["sign"]
     )
     use(pd.Series(solved, index=legs.index).where(legs["ltp"] > 0), "last price")
-    # At this point each strike has at most one IV per side, so the mean of the group
-    # is the other side's IV wherever this side has none.
-    use(iv.groupby([legs["expiry"], legs["strike"]]).transform("mean"), "other side")
+    shared = shared_iv(iv, legs, spot, rate)
+    use(shared, "other side")
+    iv = shared
     for _, group in legs.groupby("expiry"):
         known = iv[group.index].dropna()
         if known.empty:
@@ -134,6 +136,23 @@ def fill_iv(legs: pd.DataFrame, spot: float, rate: float) -> None:
         use(pd.Series(guess, index=group.index).reindex(legs.index), "interpolated")
     source[iv.isna()] = "none"
     legs["iv"], legs["iv_source"] = iv, source
+
+
+def shared_iv(iv: pd.Series, legs: pd.DataFrame, spot: float, rate: float) -> pd.Series:
+    """One IV per strike and expiry from the call's and the put's, or whichever of them exists.
+
+    A call and a put at the same strike should have the same IV. They differ mostly because the index
+    and the option prices are slightly out of step, which moves the two IVs in opposite directions, each
+    in proportion to its own delta. Weighting each side by the other side's delta cancels that. It is an
+    even average near spot, and further away it relies on the out-of-the-money side.
+    """
+    key = [legs["expiry"], legs["strike"]]
+    call, put = (iv.where(legs["side"] == side).groupby(key).transform("max") for side in ("CE", "PE"))
+    shared = (call + put) / 2
+    for _ in range(3):  # delta depends on the IV being worked out, so refine it
+        delta = bs.call_delta(spot, legs["strike"], legs["years"], rate, shared)
+        shared = delta * put + (1 - delta) * call
+    return shared.fillna(call).fillna(put)
 
 
 def total_gex(legs: pd.DataFrame, spots, rate: float) -> np.ndarray:

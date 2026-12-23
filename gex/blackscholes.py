@@ -21,6 +21,11 @@ def price(spot, strike, years, rate, vol, sign):
     return sign * (spot * ndtr(sign * d1) - strike * np.exp(-rate * years) * ndtr(sign * d2))
 
 
+def call_delta(spot, strike, years, rate, vol):
+    """From 0 (far above spot) to 1 (far below). The put's delta is this minus 1."""
+    return ndtr(_d1(spot, strike, years, rate, vol))
+
+
 def gamma(spot, strike, years, rate, vol):
     """Change in delta per one-point move in spot. The same for calls and puts."""
     d1 = _d1(spot, strike, years, rate, vol)

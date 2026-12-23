@@ -173,6 +173,34 @@ def test_max_pain_by_hand(config):
     assert run(rows, config).levels.max_pain == 105
 
 
+def test_calls_and_puts_at_a_strike_share_one_iv(config):
+    rows = [(k, side, 1000, iv) for k in (98, 100, 102) for side, iv in (("CE", 12), ("PE", 18))]
+    result = run(rows, config)
+    ivs = result.legs.pivot(index="strike", columns="side", values="iv")
+    assert (ivs["CE"] == ivs["PE"]).all()
+    # Even at spot. Away from it, the side that is out of the money counts for more.
+    assert ivs.loc[98, "CE"] > 0.16 > ivs.loc[100, "CE"] > 0.14 > ivs.loc[102, "CE"]
+    # Equal open interest on both sides now cancels exactly, whatever gap their own IVs had.
+    assert result.strikes["net_gex"].tolist() == pytest.approx([0, 0, 0])
+
+
+def test_shared_iv_cancels_an_index_out_of_step_with_option_prices(config):
+    """Prices made with a 10% IV at 25,490 while the index says 25,525, as on 23 December 2026."""
+    strikes, years = np.arange(25200.0, 25801, 100), 7 / 365
+    rows = [
+        (k, side, 1000, 0, float(bs.price(25490, k, years, config.risk_free_rate, 0.10, sign)))
+        for k in strikes for side, sign in (("CE", 1), ("PE", -1))
+    ]  # fmt: skip
+    legs = run(rows, config, spot=25525).legs
+    near = legs[abs(legs["strike"] - 25525) < 200]
+    own = [
+        float(bs.implied_vol(leg.ltp, 25525, leg.strike, leg.years, config.risk_free_rate, leg.sign))
+        for leg in near.itertuples()
+    ]
+    assert max(own) - min(own) > 0.025  # each side's own IV is well off
+    assert near["iv"].to_numpy() == pytest.approx(0.10, abs=0.003)
+
+
 def test_iv_fallback_order(config):
     price = float(bs.price(100, 101, 7 / 365, config.risk_free_rate, 0.25, 1))
     rows = [
@@ -187,5 +215,5 @@ def test_iv_fallback_order(config):
         (101, "CE"): "last price", (101, "PE"): "nse",
     }  # fmt: skip
     assert legs.loc[(99, "PE"), "iv"] == pytest.approx(0.20)
-    assert legs.loc[(101, "CE"), "iv"] == pytest.approx(0.25, abs=1e-5)
+    assert 0.25 < legs.loc[(101, "CE"), "iv"] < 0.30  # its own 0.25 combined with the put's 0.30
     assert 0.20 < legs.loc[(100, "CE"), "iv"] < 0.28
