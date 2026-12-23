@@ -45,14 +45,14 @@
     <p><strong>Net GEX meter</strong> shows net GEX as a share of all call and put GEX added together, so days of different
       size can be compared. The <strong>neutral zone</strong> is as wide as the share usually moves in half an hour, when
       spot and implied volatility make small moves. The percentile ranks it among past days at a similar time to expiry.
-      Days up to 23 December 2026 are worked out from NSE's end-of-day files.</p>
+      Days before 23 December 2026 are worked out from NSE's end-of-day files.</p>
     <p><strong>Zero gamma</strong> is the range of index levels where net GEX would be in the neutral zone, around the level
       where it would change sign.</p>
-    <h2>What testing showed</h2>
+    <h2 class="later">What testing showed</h2>
     <p>Each close's levels were tested on the next session, for 90 sessions from 13 August to 23 December 2026.</p>
     <ul>
-      <li><strong>The walls did not work as support or resistance.</strong> The nearest-expiry walls held after 13 of 43
-        touches (30%). Random levels at the same distance held 47% of the time.</li>
+      <li><strong>The walls did not work as support or resistance.</strong> Of 43 touches with a clear outcome,
+        price turned back 13 times (30%). At random levels the same distance away it turned back 47% of the time.</li>
       <li><strong>Net GEX did not predict the size of the next session's range</strong> once implied volatility was taken
         into account.</li>
       <li><strong>The expected move did its job.</strong> In the last 30 sessions the index ended inside it 64% of the time,
@@ -106,6 +106,7 @@
       </section>
 
       <dl class="tiles levels"></dl>
+      <p class="walls-note muted">The walls show where net gamma is largest. In a 90-session test they did not act as support or resistance.</p>
 
       <section class="chart-block meter">
         <h3>Net GEX meter</h3>
@@ -124,7 +125,6 @@
           <g class="needle"><path d="M-4.500 0L-1 -80H1L4.500 0Z"/><circle r="8"/></g>
         </svg>
         <p class="meter-name"></p>
-        <p class="meter-text"></p>
         <p class="meter-note muted"></p>
         <dl class="tiles meter-facts"></dl>
       </section>

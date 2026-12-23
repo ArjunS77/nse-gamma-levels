@@ -65,15 +65,23 @@ asleep at an update time, it catches up when it wakes. Messages go to `output\si
 
 - **Spot** and the time of NSE's data. A warning appears if the data is more than 45 minutes old in
   market hours, or if updates stopped before the previous close.
-- **Regime**: positive gamma (hedging tends to dampen moves) or negative gamma (tends to amplify them).
-- **Call wall, put wall, max gamma strike, zero gamma, net GEX, max pain, put-call ratio.**
-- **Net GEX meter**: where the latest net GEX ranks among the index's own recent trading days.
+- **Expected move** for the rest of today, as a band around spot.
+- **Call wall, put wall, max gamma strike, zero gamma (as a range), net GEX, max pain, put-call ratio.**
+- **Net GEX meter**: net GEX as a share of total GEX, with a neutral zone, ranked among similar past days.
+- **Net GEX by expiry**: the nearest, all of them, and all but the nearest.
 - **Net GEX by strike**, and how the levels moved through the day.
 - **Nearest / All expiries.** BANKNIFTY has no weekly options, so its nearest expiry is monthly.
 - **Who holds index options**: NSE's daily participant-wise open interest. This is end-of-day context
   for all index options together. It is not per strike and is not used in the levels.
 
 After an expiry's 15:30 close, "Nearest" moves to the next expiry.
+
+## What testing showed
+
+Each close's levels were tested on the next session for 90 sessions. **The walls did not hold more often than random
+levels or round numbers, and net GEX did not predict the next session's range. The expected move did work.** Inner walls,
+daily activity levels and strength ratings were tried too, failed, and are not shown. See
+[backtest/RESULTS.md](backtest/RESULTS.md).
 
 ## Data files
 
@@ -92,7 +100,7 @@ all three from the first file below, when the site is published.
 |---|---|
 | `site/data/latest.json` | Current levels and GEX by strike for each index |
 | `site/data/history/YYYY-MM-DD.json` | Every snapshot's levels for that day, kept permanently |
-| `site/data/net_gex_history.csv` | One net GEX value per index per trading day, for the meter |
+| `site/data/net_gex_history.csv` | Net and total GEX per index per trading day, for the meter |
 
 ## Command line
 
@@ -157,7 +165,13 @@ Close to expiry it is usually next to spot, where calls and puts can nearly canc
 
 **Zero gamma** (gamma flip): total net GEX is recalculated at index levels from 10% below to 10% above
 spot, holding each option's IV and OI fixed. The flip is where it crosses zero, nearest to spot.
-"Nearest" and "All expiries" have different flips, because later expiries add gamma of their own.
+"Nearest" and "All expiries" have different flips, because later expiries add gamma of their own. The range shown
+is every index level around the flip where net GEX would be in the meter's neutral zone.
+
+**Expected move** is one standard deviation for the rest of the session. The variance that at-the-money options price
+in until expiry is spread over the trading sessions left, which avoids distortion from weekends and holidays, and
+today's remaining part is taken. It is then scaled by 0.64, because options price in more than the index moves within a
+session. After the close it shows the next session's move from its open.
 
 **Why "Nearest" and "All expiries" are often close.** Gamma at spot shrinks as time to expiry grows, and most
 open interest is in the nearest expiry. On 23 December 2026 it held about 85% of NIFTY's total gamma, so the
@@ -167,29 +181,24 @@ and uses its own time to expiry and lot size.
 **Net GEX can move a lot within a day.** It is a small difference between two large numbers, so modest changes
 in spot or open interest can change it by thousands of crore.
 
-**Net GEX meter** ranks the latest net GEX against the same index's last 90 trading days, counting its own
-day: 0 is the lowest and 100 the highest. "Nearest" and "All expiries" are each ranked against their own
-history. Each day's value is its last update, so during market hours a part-day value is ranked against
-closing ones. Days with no update are skipped, and until there are 90 days it uses what there is.
+**Net GEX meter** shows net GEX divided by total GEX (calls plus puts), which can run from −100% to +100%. The dial
+covers −30% to +30%, because every day from 12 August to 23 December 2026 was between −16% and +28%.
 
-Days before 23 December 2026 come from NSE's end-of-day files, marked `end-of-day file` in the history. Those
-files have no implied volatility, so it is solved from last prices. For 22 December's nearest expiry this gives
-NIFTY +6,990 Cr against +6,960 from the live chain, and BANKNIFTY +1,423 against +1,417. To fill days the
-updates missed, run `python backfill.py`, then commit and push the CSV. It never replaces a live value.
+The **neutral zone** is as wide as the most that ratio changes when spot and implied volatility make their usual
+30-minute move (0.14% in spot, and 0.9% of itself in IV), up or down, alone or together. Inside it, the sign could
+change by the next update.
 
-| Percentile | Zone |
-|---|---|
-| 0 to under 10 | Extreme negative gamma |
-| 10 to under 30 | Negative gamma |
-| 30 to under 70 | Neutral |
-| 70 to under 90 | Positive gamma |
-| 90 to 100 | Extreme positive gamma |
+The **percentile** ranks the ratio among days in the last 90 with a similar number of trading sessions to the nearest
+expiry. It starts with days within one session and widens until there are at least 20. Each day's value is its last
+update, so during market hours a part-day value is ranked against closing ones.
 
-The zones are about volatility, not direction. They are also relative: an index can be in a negative zone
-while its net GEX is above zero, and the card says so when that happens.
+Days before 23 December 2026 come from NSE's end-of-day files, marked `end-of-day file` in the history. Those files have
+no implied volatility, so it is solved from last prices. For 22 December's nearest expiry this gives NIFTY +6,990 Cr
+against +6,960 from the live chain, and BANKNIFTY +1,423 against +1,417. To fill days the updates missed, run
+`python backfill.py`, then commit and push the CSV.
 
-To change the window, edit `lookback_days` in `config.toml` and push, or edit it on GitHub. The site
-republishes with the new window in about a minute.
+The zones are about hedging, not direction. To change the window, edit `lookback_days` or `similar_days` in
+`config.toml` and push, or edit it on GitHub. The site republishes in about a minute.
 
 **Max pain** is the settlement strike that pays option holders the least.
 
@@ -199,8 +208,8 @@ signals or investment advice.
 
 ## Settings and code
 
-`config.toml` holds the rate, backup lot sizes, extra holidays, the meter's lookback, and the site's
-refresh and stale times.
+`config.toml` holds the rate, backup lot sizes, extra holidays, the meter's lookback, the expected move's
+scaling, and the site's refresh and stale times.
 Changing `refresh_minutes` only changes the wording on the page. The real times are in
 `.github/workflows/update.yml` and `laptop/schedule.ps1`.
 
@@ -208,7 +217,9 @@ Changing `refresh_minutes` only changes the wording on the page. The real times 
 |---|---|
 | `update_site.py`, `gex/site_data.py`, `gex/publish.py` | Website data, history, pushing to GitHub |
 | `build_site.py` | The meter's reading, `latest.json`, `latest.txt` and the levels in the home page's HTML |
-| `gex/meter.py` | The Net GEX Meter: daily history, percentile and zones |
+| `gex/intraday.py` | Expected move, neutral zone, zero gamma range, GEX by expiry |
+| `gex/meter.py` | The Net GEX Meter: daily history, zones and percentile |
+| `backtest/` | The test of the levels: rules, results and code |
 | `backfill.py` | Fills gaps in the meter's history from NSE's end-of-day files |
 | `gex/participants.py` | Participant-wise open interest |
 | `site/` | The web page. `logic.js` has the rules, `app.js` draws it, Chart.js is in `vendor/` |

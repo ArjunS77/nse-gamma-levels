@@ -11,6 +11,7 @@ const POSITIVE = colour("positive");
 const NEGATIVE = colour("negative");
 const FLIP = colour("flip");
 const MOVE = colour("move");
+const FLIP_BAND = colour("flip-band");
 
 Chart.defaults.color = MUTED;
 Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
@@ -146,7 +147,7 @@ function drawLevels(card, data) {
 }
 
 function drawMeter(card, data) {
-  const { percentile, days, sessions, zone, name, text } = data.meter;
+  const { percentile, days, sessions, zone, name } = data.meter;
   const width = data.neutral_width;
   const gauge = card.find(".gauge");
   gauge.setAttribute("aria-label", `${name}: ${L.share(data.ratio)} on a dial from −30% to +30%`);
@@ -161,14 +162,13 @@ function drawMeter(card, data) {
   const title = card.find(".meter-name");
   title.textContent = `${name}, ${L.share(data.ratio)}`;
   title.prepend(element("i", "", `box ${zone}`));
-  card.find(".meter-text").textContent = text;
   const ranked = percentile != null;
   card.find(".meter-note").textContent = ranked
-    ? `Higher than on ${percentile}% of the ${days} past days with ${L.sessionSpan(sessions)} to expiry.`
+    ? `Similar days are the past ones with ${L.sessionSpan(sessions)} to expiry.`
     : "There are no past days to compare it with yet.";
   fillTiles(card.find(".meter-facts"), [
     ["Net GEX", `${L.signed(data.net_gex)} Cr`, "Per 1% move"],
-    ["Net / total", L.share(data.ratio), "Net ÷ (calls + puts)"],
+    ["Percentile", ranked ? String(percentile) : "–", ranked ? `Of ${days} similar days` : "0 lowest, 100 highest"],
     ["Neutral zone", `±${(width * 100).toFixed(1)}%`, "Usual half-hour change"],
     ["Latest data", L.dayLabel(L.istParts(Date.parse(data.chain_time)).date, true), ""],
   ]);
@@ -191,7 +191,7 @@ function drawSplit(card, views) {
     }),
   );
   card.find(".split-note").textContent = monthly
-    ? `The nearest expiry, ${L.dayLabel(expiry)}, is also the monthly one.`
+    ? `The nearest expiry, ${L.dayLabel(expiry)}, is the monthly one.`
     : `The nearest expiry, ${L.dayLabel(expiry)}, is a weekly one.`;
 }
 
@@ -292,7 +292,9 @@ function drawBars(card, data) {
   const marks = levelMarks(data);
   const move = L.moveBand(data);
   card.find(".band-key").hidden = move.low == null;
-  const bands = move.low == null ? [] : [{ low: move.low, high: move.high, colour: MOVE }];
+  const bands = [];
+  if (move.low != null) bands.push({ low: move.low, high: move.high, colour: MOVE });
+  if (data.flip != null) bands.push({ low: data.flip_low, high: data.flip_high, colour: FLIP_BAND });
   const config = {
     type: "bar",
     data: {

@@ -1,13 +1,15 @@
-"""The backtest's touch, hold and break rules, on hand-made price paths."""
+"""The backtest's touch, hold and break rules, and the levels that were tried and dropped."""
 
 import sys
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backtest"))
 
+import candidates  # noqa: E402
 import score  # noqa: E402
 
 
@@ -37,3 +39,21 @@ def test_outcomes_of_a_level_above(path, expected):
 
 def test_a_missing_level_is_never_in_play():
     assert score.outcomes([np.nan, 110], "call", bars(100, 110), 5)[:, 0].tolist() == [0, 1]
+
+
+def test_inner_walls_stay_within_reach_and_measure_their_lead():
+    net = pd.Series({24800.0: -90.0, 24900.0: -30.0, 25000.0: 5.0, 25100.0: 40.0, 25200.0: 50.0, 25600.0: 500.0})
+    outer = candidates.best_level(net, 25010, "call", near=200)
+    inner = candidates.best_level(net, 25010, "call", near=200, reach=200)
+    assert (outer.strike, inner.strike) == (25600, 25200)
+    assert inner.lead == pytest.approx(50 / 40) and inner.share == pytest.approx(50 / 95)
+    assert candidates.best_level(net, 25010, "put", near=200, reach=150).strike == 24900
+    assert candidates.best_level(net, 25010, "put", near=200, reach=50) is None
+
+
+def test_activity_counts_both_added_and_closed_contracts():
+    legs = pd.DataFrame({"strike": [100.0, 100.0, 110.0], "side": ["CE", "PE", "CE"], "chg_oi": [10.0, -30.0, 5.0],
+                         "gamma": [0.01, 0.01, 0.01], "lot_size": [10, 10, 10]})  # fmt: skip
+    table = candidates.activity(legs, 100.0)
+    assert table.loc[100, "calls"] > 0 > table.loc[100, "puts"]
+    assert table.loc[100, "size"] == pytest.approx(8 * table.loc[110, "size"])
