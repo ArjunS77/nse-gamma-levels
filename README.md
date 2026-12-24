@@ -26,9 +26,12 @@ Needs a free GitHub account, [Git](https://git-scm.com) and Python 3.11 or newer
 
 ## Turn updates on and off
 
-You can use either one or both. Both run at 9:15, 9:45 and so on to 15:15, then 15:30 IST, Monday to
-Friday. Both skip NSE holidays, using NSE's own list plus `extra_holidays` in `config.toml`. With both on,
-the same snapshot is never stored twice, and a refused GitHub run leaves the site as it was.
+You can use either one or both. Both run at 9:15, 9:45 and so on to 15:45 IST, Monday to Friday. The last one waits
+for the closing chain. On NSE holidays they do nothing, using NSE's own list plus `extra_holidays` in `config.toml`.
+With both on, the same snapshot is never stored twice, and a refused GitHub run leaves the site as it was.
+
+If NSE still shows an earlier session's chain, for example on a closure missing from its list, the run counts as missed
+and nothing is saved as a new session.
 
 ### GitHub Actions
 
@@ -58,7 +61,7 @@ First time only: get a permanent copy of the project, because the schedule runs 
 turned on. In PowerShell:
 
 ```
-git clone https://github.com/ArjunS77/nse-gamma-levels.git $HOME\nse-gamma-levels
+git clone --single-branch https://github.com/ArjunS77/nse-gamma-levels.git $HOME\nse-gamma-levels
 cd $HOME\nse-gamma-levels
 pip install -r requirements.txt
 ```
@@ -72,8 +75,21 @@ powershell -ExecutionPolicy Bypass -File laptop\schedule.ps1 status
 powershell -ExecutionPolicy Bypass -File laptop\schedule.ps1 run
 ```
 
-`run` updates once now. The laptop must be on, awake, online and signed in to Windows. If it was
-asleep at an update time, it catches up when it wakes. Messages go to `output\site_update.log`.
+`run` updates once now. The laptop must be signed in to Windows. It wakes from sleep for each update if Windows allows
+wake timers (Power Options > Sleep), which is normally only when plugged in, and stays awake until the update ends.
+Otherwise it catches up when it next wakes. It does not wake on NSE's holidays: the schedule leaves out the next two, and
+the updates add new ones as NSE announces them. Messages go to `output\site_update.log`.
+
+### Run log and alerts
+
+Every update on a trading day is recorded, whether it worked or not. An update slot counts as successful if the laptop or
+GitHub saved a chain from that half hour for both indices.
+
+- [LOG.md](https://github.com/ArjunS77/nse-gamma-levels/blob/chains/LOG.md) has one line per day: due, worked, missed,
+  and how many runs worked on each computer. `log.csv` has the same, and `runs/` has the details of every run.
+- **Two missed in a row:** GitHub opens an issue assigned to the repository's owner, who gets an email, and closes it once
+  updates work again. The laptop shows a Windows notification as well, in case GitHub is not running.
+- **To test the alert:** Actions > Update levels > Run workflow, and tick "Only send a test alert".
 
 ## What the site shows
 
@@ -83,7 +99,8 @@ asleep at an update time, it catches up when it wakes. Messages go to `output\si
 - **Call wall, put wall, max gamma strike, zero gamma (as a range), net GEX, max pain, put-call ratio.**
 - **Net GEX meter**: net GEX as a share of total GEX, with a neutral zone, ranked among similar past days.
 - **Net GEX by expiry**: the nearest, all of them, and all but the nearest.
-- **All call and put walls**: the main wall and the next six on each side, strongest first. Only the main ones were tested.
+- **All call and put walls**: the main wall and the next six on each side, strongest first. These are untested open-interest
+  levels, not support or resistance.
 - **Net GEX by strike**, and how the levels moved through the day.
 - **Nearest / All expiries.** BANKNIFTY has no weekly options, so its nearest expiry is monthly.
 - **Who holds index options**: NSE's daily participant-wise open interest. This is end-of-day context
@@ -119,21 +136,23 @@ all three from the first file below, when the site is published.
 
 ### Saved option chains
 
-NSE does not publish past intraday option chains, so each update also keeps the full chain it fetched, for testing
-levels later. They are in `data/chains/` on the computer that ran the update, one file per index and chain time, such
-as `data/chains/2026-12-24/NIFTY_154500.json.gz`. Each has the spot price, lot sizes, and every option's expiry,
-strike, side, open interest, change in open interest, volume, last price and NSE's implied volatility.
+NSE does not publish past intraday option chains, so each successful update also keeps the full chain it fetched, for
+testing levels later. The laptop and GitHub both add theirs to the
+[`chains` branch](https://github.com/ArjunS77/nse-gamma-levels/tree/chains), one file per index and NSE time, such as
+`2026-12-24/NIFTY_154500.json.gz`. Each has the spot price, NSE's time, lot sizes, and every option's expiry, strike,
+side, open interest, change in open interest, volume, last price and NSE's implied volatility.
 
-- **Size:** about 26 kB per update for both indices, so 14 updates a day come to about 90 MB a year.
-- **Not on GitHub.** Git ignores the folder. The repository is public and Git never forgets a file, so committing the
-  chains would make every copy of it 90 MB bigger each year. To keep them somewhere else, change `chains_dir` in
-  `config.toml`.
-- **They cannot be downloaded again,** so back the folder up.
-- **Only the laptop's updates are kept.** Chains fetched by GitHub Actions are lost when the run ends, and nothing is
-  saved while the laptop is off or asleep.
-- **The same chain time is saved once.** NSE revises open interest in the evening but leaves the closing chain's time as
-  it was. The first copy stays, because the page used it. `saved_at` in the file shows when it was fetched.
-- If a chain cannot be saved, the log says so and the site is updated as usual.
+- **Separate from the website.** The site is built from `main` only, so visitors never load the chains, and a normal copy
+  of the project needs only `git clone --single-branch`.
+- **No repeats.** Files are named by NSE's time, so the same chain is kept once, whichever computer fetched it. NSE revises
+  open interest in the evening but leaves the closing chain's time as it was. The first copy stays. `saved_at` in the file
+  shows when it was fetched. A copy is replaced only if it was missing some expiries.
+- **Size:** about 26 kB per update for both indices. 14 updates a day from both computers come to 180 MB a year at most.
+  GitHub asks for repositories to stay under 1 GB, so there is room for about five years. `LOG.md` shows the total.
+- **On the laptop** they are in `data/chains/`, which is a copy of the branch, so it also has GitHub's.
+- **Public.** Anyone can download them, as with everything in this repository.
+- If a chain cannot be saved, the log says so and the site is updated as usual. If GitHub cannot be reached, the chain
+  stays on the laptop and goes up with the next update.
 
 To read one and work out its levels:
 
@@ -269,7 +288,9 @@ Changing `refresh_minutes` only changes the wording on the page. The real times 
 | `gex/participants.py` | Participant-wise open interest |
 | `site/` | The web page. `logic.js` has the rules, `app.js` draws it, Chart.js is in `vendor/` |
 | `gex/nse_client.py`, `gex/csv_source.py`, `gex/loader.py`, `gex/reference.py` | Getting data |
-| `gex/chain_store.py` | Saves the option chains and reads them back |
+| `gex/chain_store.py`, `gex/archive.py` | Save the option chains, read them back, and share them on their branch |
+| `gex/runlog.py`, `gex/alerts.py` | The record of due and missed updates, and the alerts |
+| `gex/laptop.py`, `laptop/schedule.ps1` | The laptop's schedule, wake-ups and holidays |
 | `gex/blackscholes.py`, `gex/levels.py` | The maths |
 | `main.py`, `gex/report.py`, `gex/chart.py`, `gex/loop.py`, `gex/clock.py` | Command-line tool |
 

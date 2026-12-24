@@ -3,7 +3,7 @@
   data/chains/YYYY-MM-DD/NIFTY_HHMMSS.json.gz   one index at one chain time, with every expiry
 
 Each file is gzipped JSON: symbol, chain_time, saved_at, spot, source, lot_sizes by expiry, and the
-options as one list per column of LEG_COLUMNS. The folder is not committed; the README says why.
+options as one list per column of LEG_COLUMNS. archive.py puts the folder on a branch of its own.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ def save_chain(folder: Path, snapshot: ChainSnapshot, lot_sizes: dict[date, int]
     """
     try:
         path = folder / f"{snapshot.asof:%Y-%m-%d}" / f"{snapshot.symbol}_{snapshot.asof:%H%M%S}.json.gz"
-        if _expiries_saved(path) >= len(snapshot.expiries):
+        if expiries_saved(path) >= len(snapshot.expiries):
             return
         columns = {name: [_short(value) for value in snapshot.legs[name]] for name in NUMBERS}
         data = {
@@ -71,7 +71,7 @@ def _read(path: Path) -> dict:
     return json.loads(gzip.decompress(path.read_bytes()))
 
 
-def _expiries_saved(path: Path) -> int:
+def expiries_saved(path: Path) -> int:
     """How many expiries the file has. 0 if there is no file, or it is damaged."""
     try:
         return len(_read(path)["lot_sizes"])

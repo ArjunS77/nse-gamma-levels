@@ -43,6 +43,8 @@ class Config:
     backoff_seconds: float
     pause_seconds: float
     site_refresh_minutes: int
+    site_last_update: time
+    log_start: date
     site_stale_minutes: int
     site_strike_range_pct: float
     meter_lookback_days: int
@@ -86,6 +88,8 @@ def load_config(path: Path | None = None) -> Config:
         backoff_seconds=float(nse["backoff_seconds"]),
         pause_seconds=float(nse["pause_seconds"]),
         site_refresh_minutes=int(site["refresh_minutes"]),
+        site_last_update=time.fromisoformat(site["last_update"]),
+        log_start=site["log_start"],
         site_stale_minutes=int(site["stale_minutes"]),
         site_strike_range_pct=float(site["strike_range_pct"]),
         meter_lookback_days=lookback,

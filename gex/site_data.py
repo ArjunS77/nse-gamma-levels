@@ -11,7 +11,8 @@ import json
 import math
 import time
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
+from datetime import time as clock_time
 from pathlib import Path
 
 import pandas as pd
@@ -19,7 +20,7 @@ import pandas as pd
 from . import intraday, meter, participants
 from .chain import ChainSnapshot
 from .chain_store import save_chain
-from .clock import MarketCalendar, now_ist
+from .clock import IST, MarketCalendar, now_ist
 from .config import Config
 from .csv_source import CSVError
 from .levels import GexResult, analyse, ranked_walls
@@ -170,30 +171,49 @@ def should_run(calendar: MarketCalendar, moment: datetime) -> bool:
     return calendar.is_trading_day(moment.date()) and calendar.open <= moment.time() and moment.hour < 18
 
 
+def is_behind(views: dict[str, dict], calendar: MarketCalendar, last_update: clock_time, moment: datetime) -> bool:
+    """Whether NSE should show a newer chain within minutes: just after the open, and for the closing chain.
+
+    The closing chain carries the time options stop trading, which is also when the last update starts.
+    """
+    if not calendar.is_trading_day(moment.date()) or moment.time() < calendar.open:
+        return False
+    shown = datetime.fromisoformat(views["nearest"]["chain_time"])
+    if calendar.is_open(moment):
+        return shown.date() != moment.date()
+    closing = datetime.combine(moment.date(), last_update, IST)
+    return closing <= moment < closing + timedelta(minutes=15) and shown < closing
+
+
 def update(
     config: Config, client: NSEClient, calendar: MarketCalendar, folder: Path,
-    now=now_ist, sleep=time.sleep, patience: int = 5,
+    now=now_ist, sleep=time.sleep, patience: int = 5, results: dict | None = None,
 ) -> list[str]:  # fmt: skip
     """Fetch every index and rewrite the JSON. Returns the symbols that were updated.
 
     Just after the open NSE can still be showing the previous day's chain. In that case
     this waits a minute and tries again, up to `patience` times, before giving up.
     An index that fails keeps its previous numbers, which the page will mark as old.
+    `results` receives each index's chain time, or None and what went wrong, for the run log.
     """
     latest_path = folder / "latest.json"
     latest = read_json(latest_path, {"indices": {}})
-    updated = []
+    updated, results = [], {} if results is None else results
     for symbol in config.symbols:
         try:
             views = fetch_views(symbol, config, client, calendar, now)
-            while calendar.is_open(now()) and _day(views) != now().date().isoformat() and patience > 0:
-                print(f"{symbol}: NSE is still showing {_day(views)}. Trying again in a minute.")
+            while patience > 0 and is_behind(views, calendar, config.site_last_update, now()):
+                shown = views["nearest"]["chain_time"][:16]
+                print(f"{symbol}: NSE is still showing the chain from {shown}. Trying again in a minute.")
                 patience -= 1
                 sleep(60)
                 views = fetch_views(symbol, config, client, calendar, now)
-        except (NSEError, CSVError, ValueError) as error:
-            print(f"{symbol} failed: {error}")
+        except Exception as error:  # one index failing in any way must not stop the other, or the run log
+            problem = str(error) if isinstance(error, (NSEError, CSVError)) else f"{type(error).__name__}: {error}"
+            print(f"{symbol} failed: {problem}")
+            results[symbol] = (None, problem)
             continue
+        results[symbol] = (views["nearest"]["chain_time"], None)
         add_to_history(folder, symbol, views)
         meter.record(folder / meter.HISTORY_FILE, symbol, views)
         latest["indices"].setdefault(symbol, {}).update(views)

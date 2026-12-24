@@ -5,7 +5,7 @@ symbols = ["NIFTY", "BANKNIFTY"]
 output_dir = "output"
 manual_csv_dir = "data/manual_csv"   # put CSVs downloaded from the NSE website here
 cache_dir = "data/cache"             # lot sizes and holidays, refreshed once a day
-chains_dir = "data/chains"           # every option chain the website fetches; not committed
+chains_dir = "data/chains"           # every option chain the website fetches; kept on the `chains` branch
 
 [model]
 risk_free_rate = 0.065        # annual, continuously compounded
@@ -52,5 +52,7 @@ move_shape = [
 
 [site]
 refresh_minutes = 30          # how often the schedule runs; shown on the page
+last_update = "15:45"         # the last run of the day, which waits for the closing chain
+log_start = 2026-12-28        # the run log expects updates from this day on
 stale_minutes = 45            # the page warns when data is older than this in market hours
 strike_range_pct = 4          # strikes sent to the page either side of spot

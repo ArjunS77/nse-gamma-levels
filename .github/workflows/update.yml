@@ -6,17 +6,21 @@ on:
   schedule:
     # GitHub uses UTC. India is UTC+5:30.
     - cron: "45 3-9 * * 1-5"   # 9:15, 10:15 ... 15:15 IST
-    - cron: "15 4-9 * * 1-5"   # 9:45, 10:45 ... 14:45 IST
-    - cron: "0 10 * * 1-5"     # 15:30 IST
+    - cron: "15 4-10 * * 1-5"  # 9:45, 10:45 ... 15:45 IST
   workflow_dispatch:           # the "Run workflow" button and the outside timer (see README)
     inputs:
       force:
         description: Update even when the market is closed
         type: boolean
         default: true
+      test_alert:
+        description: Only send a test alert
+        type: boolean
+        default: false
 
 permissions:
   contents: write
+  issues: write                # the alert after two missed updates in a row
   pages: write
   id-token: write
 
@@ -28,22 +32,38 @@ jobs:
   update:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      updated: ${{ steps.update.outputs.updated }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: main
+      - uses: actions/checkout@v7
+        with:
+          ref: chains            # the saved option chains and the run log
+          path: data/chains
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
           cache: pip
       - run: pip install --quiet -r requirements.txt
       - name: Update and push
+        id: update
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          python update_site.py --push ${{ format('{0}', inputs.force) == 'true' && '--force' || '' }}
+          for folder in . data/chains; do
+            git -C $folder config user.name "github-actions[bot]"
+            git -C $folder config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          done
+          if [ "${{ inputs.test_alert }}" = "true" ]; then
+            python -m gex.alerts
+          else
+            python update_site.py --push ${{ format('{0}', inputs.force) == 'true' && '--force' || '' }}
+          fi
 
   # Pushes made by a workflow do not start other workflows, so publish from here.
   deploy:
     needs: update
+    if: needs.update.outputs.updated == 'true'
     uses: ./.github/workflows/deploy.yml
