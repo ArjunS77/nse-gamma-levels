@@ -7,11 +7,15 @@
 The publish workflow runs this each time, so all three always match site/data/latest.json, and a new
 meter lookback in config.toml shows up at once. It uses only the standard library, so nothing has to be
 installed first.
+
+Scripts and styles get a version in their address. Browsers may reuse a file for 10 minutes, so without it a
+visitor could get a new page with an old script just after a release.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import html
 import json
 import shutil
@@ -191,6 +195,16 @@ def as_html(latest: dict) -> str:
     return "\n".join(cards)
 
 
+def versioned(text: str, folder: Path, *names: str) -> str:
+    """The text with a fingerprint of each named file added to that file's address."""
+    for name in names:
+        if text.count(f'{name}"') != 1:
+            raise ValueError(f"expected exactly one link to {name}")
+        fingerprint = hashlib.sha256((folder / name).read_bytes()).hexdigest()[:10]
+        text = text.replace(f'{name}"', f'{name}?v={fingerprint}"')
+    return text
+
+
 def build(source: Path, out: Path, lookback: int, similar_days: int) -> None:
     latest = json.loads((source / "data" / "latest.json").read_text(encoding="utf-8"))
     add_meters(latest, meter.read_history(source / "data" / meter.HISTORY_FILE), lookback, similar_days)
@@ -198,6 +212,10 @@ def build(source: Path, out: Path, lookback: int, similar_days: int) -> None:
     if page.count(MARKER) != 1:
         raise ValueError(f"index.html must contain {MARKER} exactly once")
     shutil.copytree(source, out, dirs_exist_ok=True)
+    # The script comes first: its own version then changes whenever logic.js does.
+    script = versioned((source / "app.js").read_text(encoding="utf-8"), out, "logic.js")
+    (out / "app.js").write_text(script, encoding="utf-8", newline="\n")
+    page = versioned(page, out, "style.css", "vendor/chart.umd.min.js", "app.js")
     for name, text in (
         ("data/latest.json", json.dumps(latest, separators=(",", ":"), allow_nan=False)),
         ("latest.json", as_json(latest)),

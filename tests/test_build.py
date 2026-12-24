@@ -4,6 +4,7 @@ import copy
 import html
 import json
 import re
+import shutil
 
 import pytest
 
@@ -80,9 +81,9 @@ def test_values_read_like_the_rest_of_the_page(latest):
 
 def test_the_real_page_is_built_with_its_levels(latest, tmp_path):
     source, out = tmp_path / "site", tmp_path / "out"
-    (source / "data").mkdir(parents=True)
-    template = (build_site.ROOT / "site" / "index.html").read_text(encoding="utf-8")
-    (source / "index.html").write_text(template, encoding="utf-8")
+    shutil.copytree(build_site.ROOT / "site", source, ignore=shutil.ignore_patterns("data"))
+    (source / "data").mkdir()
+    template = (source / "index.html").read_text(encoding="utf-8")
     (source / "data" / "latest.json").write_text(json.dumps(latest))
     build_site.build(source, out, 60, 20)
     page = (out / "index.html").read_text(encoding="utf-8")
@@ -100,6 +101,33 @@ def test_the_real_page_is_built_with_its_levels(latest, tmp_path):
     for name in ("index.html", "latest.txt"):
         rebuilt = (out / name).read_text(encoding="utf-8")
         assert "25,111" in rebuilt and "25,357" not in rebuilt
+
+
+def test_a_changed_script_or_style_gets_a_new_address(latest, tmp_path):
+    source, out = tmp_path / "site", tmp_path / "out"
+    shutil.copytree(build_site.ROOT / "site", source, ignore=shutil.ignore_patterns("data"))
+    (source / "data").mkdir()
+    (source / "data" / "latest.json").write_text(json.dumps(latest))
+
+    def addresses():
+        build_site.build(source, out, 60, 20)
+        text = (out / "index.html").read_text(encoding="utf-8") + (out / "app.js").read_text(encoding="utf-8")
+        found = dict(re.findall(r'"(?:\./)?([\w./]+\.(?:js|css))\?v=(\w{10})"', text))
+        assert set(found) == {"style.css", "vendor/chart.umd.min.js", "app.js", "logic.js"}
+        assert not re.search(r'(?:src|href|from) ?=? ?"[\w./]+\.(?:js|css)"', text)  # none left without a version
+        return found
+
+    def changed(name):
+        before = addresses()
+        with open(source / name, "a", encoding="utf-8") as file:
+            file.write("\n/* changed */\n")
+        after = addresses()
+        return {key for key in after if after[key] != before[key]}
+
+    assert addresses() == addresses()
+    assert changed("style.css") == {"style.css"}
+    assert changed("logic.js") == {"logic.js", "app.js"}
+    assert changed("app.js") == {"app.js"}
 
 
 def test_a_page_without_the_marker_is_refused(latest, tmp_path):
