@@ -116,6 +116,36 @@ all three from the first file below, when the site is published.
 | `site/data/history/YYYY-MM-DD.json` | Every snapshot's levels for that day, kept permanently |
 | `site/data/net_gex_history.csv` | Net and total GEX per index per trading day, for the meter |
 
+### Saved option chains
+
+NSE does not publish past intraday option chains, so each update also keeps the full chain it fetched, for testing
+levels later. They are in `data/chains/` on the computer that ran the update, one file per index and chain time, such
+as `data/chains/2026-12-24/NIFTY_154500.json.gz`. Each has the spot price, lot sizes, and every option's expiry,
+strike, side, open interest, change in open interest, volume, last price and NSE's implied volatility.
+
+- **Size:** about 26 kB per update for both indices, so 14 updates a day come to about 90 MB a year.
+- **Not on GitHub.** Git ignores the folder. The repository is public and Git never forgets a file, so committing the
+  chains would make every copy of it 90 MB bigger each year. To keep them somewhere else, change `chains_dir` in
+  `config.toml`.
+- **They cannot be downloaded again,** so back the folder up.
+- **Only the laptop's updates are kept.** Chains fetched by GitHub Actions are lost when the run ends, and nothing is
+  saved while the laptop is off or asleep.
+- **The same chain time is saved once.** NSE revises open interest in the evening but leaves the closing chain's time as
+  it was. The first copy stays, because the page used it. `saved_at` in the file shows when it was fetched.
+- If a chain cannot be saved, the log says so and the site is updated as usual.
+
+To read one and work out its levels:
+
+```python
+from pathlib import Path
+from gex.chain_store import read_chain
+from gex.config import load_config
+from gex.levels import analyse
+
+chain, lot_sizes = read_chain(Path("data/chains/2026-12-24/NIFTY_154500.json.gz"))
+print(analyse(chain, lot_sizes, load_config()).levels)
+```
+
 ## Command line
 
 ```
@@ -238,6 +268,7 @@ Changing `refresh_minutes` only changes the wording on the page. The real times 
 | `gex/participants.py` | Participant-wise open interest |
 | `site/` | The web page. `logic.js` has the rules, `app.js` draws it, Chart.js is in `vendor/` |
 | `gex/nse_client.py`, `gex/csv_source.py`, `gex/loader.py`, `gex/reference.py` | Getting data |
+| `gex/chain_store.py` | Saves the option chains and reads them back |
 | `gex/blackscholes.py`, `gex/levels.py` | The maths |
 | `main.py`, `gex/report.py`, `gex/chart.py`, `gex/loop.py`, `gex/clock.py` | Command-line tool |
 

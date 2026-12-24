@@ -5,5 +5,6 @@ data/cache/
 data/backtest/
 data/manual_csv/*.csv
 output/
+data/chains/
 _site/
 .claude/

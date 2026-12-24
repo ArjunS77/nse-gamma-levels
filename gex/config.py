@@ -26,6 +26,7 @@ class Config:
     output_dir: Path
     manual_csv_dir: Path
     cache_dir: Path
+    chains_dir: Path
     risk_free_rate: float
     min_minutes_to_expiry: float
     flip_range_pct: float
@@ -68,6 +69,7 @@ def load_config(path: Path | None = None) -> Config:
         output_dir=_path(general["output_dir"]),
         manual_csv_dir=_path(general["manual_csv_dir"]),
         cache_dir=_path(general["cache_dir"]),
+        chains_dir=_path(general["chains_dir"]),
         risk_free_rate=float(model["risk_free_rate"]),
         min_minutes_to_expiry=float(model["min_minutes_to_expiry"]),
         flip_range_pct=float(model["flip_range_pct"]),

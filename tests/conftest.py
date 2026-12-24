@@ -13,6 +13,7 @@ from gex.config import load_config  # noqa: E402
 def config(tmp_path):
     loaded = load_config(ROOT / "config.toml")
     loaded.cache_dir = tmp_path / "cache"
+    loaded.chains_dir = tmp_path / "chains"
     loaded.manual_csv_dir = tmp_path / "manual"
     loaded.output_dir = tmp_path / "output"
     loaded.manual_csv_dir.mkdir()

@@ -5,6 +5,7 @@ symbols = ["NIFTY", "BANKNIFTY"]
 output_dir = "output"
 manual_csv_dir = "data/manual_csv"   # put CSVs downloaded from the NSE website here
 cache_dir = "data/cache"             # lot sizes and holidays, refreshed once a day
+chains_dir = "data/chains"           # every option chain the website fetches; not committed
 
 [model]
 risk_free_rate = 0.065        # annual, continuously compounded
