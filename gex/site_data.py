@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import math
 import time
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
@@ -17,6 +18,7 @@ import pandas as pd
 
 from . import meter, participants
 from .chain import ChainSnapshot
+from .chain_store import save_chain
 from .clock import MarketCalendar, now_ist
 from .config import Config
 from .csv_source import CSVError
@@ -94,6 +96,8 @@ def fetch_views(symbol: str, config: Config, client: NSEClient, now=now_ist) -> 
         views["all"] = make_view(analyse(combined, lots, config), config)
     except NSEError as error:
         print(f"{symbol}: the all-expiries view was not updated ({error})")
+    # `legs` has every expiry that arrived, so a chain without the later ones is still kept.
+    save_chain(config.chains_dir, replace(nearest, legs=pd.concat(legs, ignore_index=True)), lots)
     return views
 
 

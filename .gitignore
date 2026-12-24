@@ -4,5 +4,6 @@ __pycache__/
 data/cache/
 data/manual_csv/*.csv
 output/
+data/chains/
 _site/
 .claude/
