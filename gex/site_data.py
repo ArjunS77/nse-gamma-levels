@@ -22,12 +22,13 @@ from .chain_store import save_chain
 from .clock import MarketCalendar, now_ist
 from .config import Config
 from .csv_source import CSVError
-from .levels import GexResult, analyse
+from .levels import GexResult, analyse, ranked_walls
 from .loader import choose_expiries
 from .nse_client import NSEClient, NSEError
 from .reference import lot_sizes_for
 
 VIEWS = ("nearest", "all")
+WALLS_SHOWN = 7  # on each side, counting the main wall
 HISTORY_FIELDS = [
     "chain_time", "expiry", "spot", "net_gex", "call_gex", "put_gex", "call_wall", "put_wall",
     "max_gamma", "flip", "max_pain", "pcr_oi", "pcr_volume",
@@ -74,6 +75,10 @@ def make_view(result: GexResult, config: Config, calendar: MarketCalendar) -> di
         "call_wall_net_gex": _number(lv.call_wall_net_gex),
         "put_wall": _number(lv.put_wall),
         "put_wall_net_gex": _number(lv.put_wall_net_gex),
+        "walls": {
+            side: [[_number(strike), _number(size)] for strike, size in walls]
+            for side, walls in ranked_walls(result.strikes["net_gex"], snap.spot, WALLS_SHOWN).items()
+        },
         "max_gamma": _number(lv.max_gamma),
         "max_gamma_gex": _number(lv.max_gamma_gex),
         "flip": _number(lv.flip),

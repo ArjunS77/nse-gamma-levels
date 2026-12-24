@@ -74,6 +74,8 @@ def test_latest_has_both_views_with_the_same_levels_as_the_calculator(config, ca
     nearest, combined = latest["indices"]["NIFTY"]["nearest"], latest["indices"]["NIFTY"]["all"]
     assert (nearest["call_wall"], nearest["put_wall"], nearest["expiry_count"]) == (25100, 24900, 1)
     assert nearest["put_wall"] < nearest["spot"] < nearest["call_wall"]
+    for side in ("call", "put"):
+        assert nearest["walls"][side][0] == [nearest[f"{side}_wall"], nearest[f"{side}_wall_net_gex"]]
     assert nearest["max_gamma"] in (24900, 25000, 25100) and nearest["max_gamma_gex"] > 0
     assert combined["expiry_count"] == 2 and combined["call_gex"] > nearest["call_gex"]
     assert nearest["net_gex"] == pytest.approx(nearest["call_gex"] + nearest["put_gex"], abs=0.02)

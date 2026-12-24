@@ -112,6 +112,7 @@ function drawCard(card) {
     : `±${L.level(move.points)} points from spot. Aims to contain the end of the session about two days in three.`;
 
   drawLevels(card, data);
+  drawWalls(card, data.walls);
   drawMeter(card, data);
   drawSplit(card, views);
   drawBars(card, data);
@@ -172,6 +173,22 @@ function drawMeter(card, data) {
     ["Neutral zone", `±${(width * 100).toFixed(1)}%`, "Usual half-hour change"],
     ["Latest data", L.dayLabel(L.istParts(Date.parse(data.chain_time)).date, true), ""],
   ]);
+}
+
+function drawWalls(card, walls) {
+  card.find(".walls").hidden = !walls;
+  if (!walls) return;
+  const count = Math.max(walls.call.length, walls.put.length);
+  card.find(".walls tbody").replaceChildren(
+    ...Array.from({ length: count }, (_, rank) => {
+      const row = element("tr");
+      const head = element("th", rank ? `Wall ${rank}` : "Main");
+      head.scope = "row";
+      const cells = [walls.call[rank], walls.put[rank]].flatMap((wall) => (wall ? [L.level(wall[0]), L.signed(wall[1])] : ["–", "–"]));
+      row.append(head, ...cells.map((text) => element("td", text)));
+      return row;
+    }),
+  );
 }
 
 function drawSplit(card, views) {

@@ -10,7 +10,7 @@ import pytest
 from gex import blackscholes as bs
 from gex.chain import LEG_COLUMNS, ChainSnapshot
 from gex.clock import IST, years_to_expiry
-from gex.levels import analyse, total_gex
+from gex.levels import analyse, total_gex, ranked_walls
 
 EXPIRY = date(2026, 12, 29)
 ASOF = datetime(2026, 12, 22, 15, 30, tzinfo=IST)
@@ -87,6 +87,23 @@ def test_walls_use_calls_minus_puts(config):
     assert (levels.put_wall, levels.call_wall) == (96, 104)
     assert levels.call_wall_net_gex == pytest.approx(strikes.loc[104, "net_gex"])
     assert levels.put_wall_net_gex == pytest.approx(strikes.loc[96, "net_gex"])
+
+
+def test_ranked_walls_start_with_the_main_wall_and_get_weaker(config):
+    rows = [(strike, side, oi, 20) for strike, side, oi in (
+        (95, "PE", 500), (97, "PE", 900), (98, "PE", 300), (99, "CE", 700), (100, "CE", 200), (101, "PE", 100),
+        (102, "CE", 400), (103, "CE", 1000), (104, "CE", 600))]  # fmt: skip
+    result = run(rows, config)
+    levels, net = result.levels, result.strikes["net_gex"]
+    walls = ranked_walls(net, 100, 3)
+    assert walls["call"][0] == (levels.call_wall, pytest.approx(levels.call_wall_net_gex))
+    assert walls["put"][0] == (levels.put_wall, pytest.approx(levels.put_wall_net_gex))
+    calls, puts = ([size for _, size in walls[side]] for side in ("call", "put"))
+    assert calls == sorted(calls, reverse=True) and puts == sorted(puts) and len(calls) == 3
+    everything = ranked_walls(net, 100, 20)
+    # 99 is a call strike below spot and 101 a put strike above it, so neither is a wall.
+    assert {strike for strike, _ in everything["call"]} == {100, 102, 103, 104}
+    assert {strike for strike, _ in everything["put"]} == {95, 97, 98}
 
 
 def test_walls_stay_on_their_own_side_of_spot(config):

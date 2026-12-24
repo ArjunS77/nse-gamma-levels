@@ -96,6 +96,13 @@ def _largest(gex: pd.Series) -> tuple[float | None, float]:
     return float(gex.idxmax()), float(gex.max())
 
 
+def ranked_walls(net_gex: pd.Series, spot: float, count: int) -> dict[str, list[tuple[float, float]]]:
+    """The strongest strikes on each side as (strike, net GEX), by the main walls' rule, so those come first."""
+    calls = net_gex[(net_gex.index >= spot) & (net_gex > 0)].nlargest(count)
+    puts = net_gex[(net_gex.index <= spot) & (net_gex < 0)].nsmallest(count)
+    return {"call": list(calls.items()), "put": list(puts.items())}
+
+
 def leg_gex(legs: pd.DataFrame, spot: float, gamma) -> pd.Series:
     """spot^2 x gamma x OI x lot size x 0.01, in Rs crore; calls positive, puts negative."""
     return legs["sign"] * spot**2 * gamma * legs["oi"] * legs["lot_size"] * ONE_PERCENT / CRORE

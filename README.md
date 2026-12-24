@@ -83,6 +83,7 @@ asleep at an update time, it catches up when it wakes. Messages go to `output\si
 - **Call wall, put wall, max gamma strike, zero gamma (as a range), net GEX, max pain, put-call ratio.**
 - **Net GEX meter**: net GEX as a share of total GEX, with a neutral zone, ranked among similar past days.
 - **Net GEX by expiry**: the nearest, all of them, and all but the nearest.
+- **All call and put walls**: the main wall and the next six on each side, strongest first. Only the main ones were tested.
 - **Net GEX by strike**, and how the levels moved through the day.
 - **Nearest / All expiries.** BANKNIFTY has no weekly options, so its nearest expiry is monthly.
 - **Who holds index options**: NSE's daily participant-wise open interest. This is end-of-day context
