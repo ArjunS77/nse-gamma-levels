@@ -72,10 +72,26 @@ export function ageLabel(minutes) {
   return `${hours} h${rest ? ` ${rest} min` : ""}`;
 }
 
-export function regime(netGex) {
-  return netGex >= 0
-    ? { key: "positive", icon: "+", name: "Positive gamma", text: "Range-bound: hedging tends to dampen moves" }
-    : { key: "negative", icon: "−", name: "Negative gamma", text: "Trending: hedging tends to amplify moves" };
+export const DIAL = 0.3; // the meter runs from -30% to +30%. Every day of the first 91 was between -16% and +28%.
+
+/** Where a net-to-total ratio sits on the meter, from 0 at the left end to 100 at the right. */
+export const dialAt = (ratio) => 50 + 50 * Math.max(-1, Math.min(1, ratio / DIAL));
+
+/** "2 to 4 sessions", or "1 session" when both ends are the same. */
+export function sessionSpan([low, high]) {
+  return `${low === high ? low : `${low} to ${high}`} session${high === 1 ? "" : "s"}`;
+}
+
+/** The expected move's title and band. `low` and `high` are null once the session is over. */
+export function moveBand(data) {
+  const move = data.expected_move;
+  if (!move) return { title: "Expected move", band: "Not available", low: null, high: null };
+  const points = Math.round(move.points);
+  if (move.next_session) {
+    return { title: "Expected move, next session", band: `±${level(points)} points from the open`, points, low: null, high: null };
+  }
+  const [low, high] = [data.spot - move.points, data.spot + move.points];
+  return { title: "Expected move, rest of today", band: `${level(low)} to ${level(high)}`, points, low, high };
 }
 
 /**
@@ -100,6 +116,7 @@ export const ratio = (value) => (value == null ? "–" : value.toFixed(2));
 const sign = (value) => (value > 0 ? "+" : value < 0 ? "−" : "");
 export const signed = (value) => sign(Math.round(value)) + whole.format(Math.abs(value));
 export const percent = (value) => `${sign(value)}${Math.abs(value * 100).toFixed(2)}%`;
+export const share = (value) => `${sign(value)}${Math.abs(value * 100).toFixed(1)}%`;
 export const lakh = (value) =>
   Math.abs(value) >= 1e5 ? `${(Math.abs(value) / 1e5).toFixed(2)} lakh` : whole.format(Math.abs(value));
 

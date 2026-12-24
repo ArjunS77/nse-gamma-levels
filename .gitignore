@@ -2,6 +2,7 @@ __pycache__/
 .pytest_cache/
 .venv/
 data/cache/
+data/backtest/
 data/manual_csv/*.csv
 output/
 data/chains/

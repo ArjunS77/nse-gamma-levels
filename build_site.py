@@ -7,11 +7,15 @@
 The publish workflow runs this each time, so all three always match site/data/latest.json, and a new
 meter lookback in config.toml shows up at once. It uses only the standard library, so nothing has to be
 installed first.
+
+Scripts and styles get a version in their address. Browsers may reuse a file for 10 minutes, so without it a
+visitor could get a new page with an old script just after a release.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import html
 import json
 import shutil
@@ -25,6 +29,7 @@ ROOT = Path(__file__).resolve().parent
 MARKER = "<!-- levels -->"
 NAMES = {"NIFTY": "NIFTY 50", "BANKNIFTY": "BANK NIFTY"}
 VIEWS = {"nearest": "Nearest expiry", "all": "All expiries"}
+ASSUMPTION = "Assumes dealers are long calls and short puts. NSE does not publish their positions, so this is not observed."
 
 
 def grouped(value: float, digits: int = 0) -> str:
@@ -53,20 +58,38 @@ def day(moment: date) -> str:
     return f"{moment.day} {moment:%b %Y}"
 
 
-def regime(view: dict) -> str:
-    return "Positive gamma" if view["net_gex"] >= 0 else "Negative gamma"
+def share(value: float) -> str:
+    return f"{100 * value:+.1f}%"
 
 
 def percentile(reading: dict) -> str:
     if reading["percentile"] is None:
         return "none"
-    return f"{reading['percentile']}, based on {reading['days']} days (lookback {reading['lookback']})"
+    low, high = reading["sessions"]
+    span = f"{low}" if low == high else f"{low} to {high}"
+    return f"{reading['percentile']}, of {reading['days']} past days with {span} sessions to expiry"
 
 
-def add_meters(latest: dict, history: meter.History, lookback: int) -> None:
+def expected_move(view: dict) -> str:
+    move = view["expected_move"]
+    if move is None:
+        return "none"
+    if move["next_session"]:
+        return f"{grouped(move['points'])} points either side of the next open"
+    low, high = view["spot"] - move["points"], view["spot"] + move["points"]
+    return f"{grouped(low)} to {grouped(high)} for the rest of the day"
+
+
+def zero_gamma(view: dict) -> str:
+    if view["flip"] is None:
+        return "none"
+    return f"{grouped(view['flip_low'])} to {grouped(view['flip_high'])}, crossing at {grouped(view['flip'])}"
+
+
+def add_meters(latest: dict, history: meter.History, lookback: int, similar_days: int) -> None:
     for symbol, views in latest["indices"].items():
         for name, view in views.items():
-            view["meter"] = meter.reading(history, symbol, name, view, lookback)
+            view["meter"] = meter.reading(history, symbol, name, view, lookback, similar_days)
 
 
 def rows(view: dict) -> list[tuple[str, str]]:
@@ -77,14 +100,16 @@ def rows(view: dict) -> list[tuple[str, str]]:
         ("Updated", f"{chain:%H:%M} IST, {day(chain)}"),
         ("Expiry", expiry if count == 1 else f"{count} expiries from {expiry}"),
         ("Spot", grouped(view["spot"], 2)),
-        ("Regime", regime(view)),
+        ("Expected move", expected_move(view)),
         ("Net GEX per 1% move", crore(view["net_gex"])),
+        ("Net GEX / total GEX", share(view["ratio"])),
+        ("Neutral zone", f"within {100 * view['neutral_width']:.1f}% of zero"),
         ("Net GEX meter", view["meter"]["name"]),
         ("Net GEX percentile", percentile(view["meter"])),
         ("Call wall", level(view["call_wall"])),
         ("Put wall", level(view["put_wall"])),
         ("Max gamma strike", level(view["max_gamma"])),
-        ("Zero gamma", level(view["flip"])),
+        ("Zero gamma", zero_gamma(view)),
         ("Max pain", level(view["max_pain"])),
         ("Put-call ratio (open interest)", ratio(view["pcr_oi"])),
         ("Put-call ratio (volume)", ratio(view["pcr_volume"])),
@@ -98,13 +123,16 @@ def as_json(latest: dict) -> str:
             "expiry": view["expiry"],
             "expiry_count": view["expiry_count"],
             "spot": view["spot"],
-            "regime": regime(view).lower(),
+            "expected_move": view["expected_move"],
             "net_gex": view["net_gex"],
+            "total_gex": view["gross_gex"],
             "net_gex_meter": {
-                "zone": view["meter"]["name"] if view["meter"]["zone"] else None,
+                "zone": view["meter"]["name"],
+                "net_to_total": view["ratio"],
+                "neutral_within": view["neutral_width"],
                 "percentile": view["meter"]["percentile"],
                 "days_used": view["meter"]["days"],
-                "lookback_days": view["meter"]["lookback"],
+                "sessions_to_expiry_of_those_days": view["meter"]["sessions"],
             },
             "call_gex": view["call_gex"],
             "put_gex": view["put_gex"],
@@ -115,6 +143,8 @@ def as_json(latest: dict) -> str:
             "max_gamma_strike": view["max_gamma"],
             "max_gamma_gex": view["max_gamma_gex"],
             "zero_gamma": view["flip"],
+            "zero_gamma_low": view["flip_low"],
+            "zero_gamma_high": view["flip_high"],
             "max_pain": view["max_pain"],
             "pcr_open_interest": view["pcr_oi"],
             "pcr_volume": view["pcr_volume"],
@@ -125,12 +155,19 @@ def as_json(latest: dict) -> str:
                  for name in VIEWS if name in views}
         for symbol, views in latest["indices"].items()
     }  # fmt: skip
-    data = {"generated_at": latest["generated_at"], "gex_unit": "Rs crore per 1% move", "indices": indices}
+    for symbol, views in latest["indices"].items():
+        indices[symbol]["nearest_is_monthly"] = views["nearest"]["monthly"]
+        if "all" in views:
+            indices[symbol]["net_gex_by_expiry"] = views["all"]["split"]
+    data = {
+        "generated_at": latest["generated_at"], "gex_unit": "Rs crore per 1% move", "assumption": ASSUMPTION,
+        "indices": indices,
+    }  # fmt: skip
     return json.dumps(data, indent=2, allow_nan=False) + "\n"
 
 
 def as_text(latest: dict) -> str:
-    lines = ["NSE gamma levels", f"Generated {latest['generated_at']}"]
+    lines = ["NSE gamma levels", f"Generated {latest['generated_at']}", ASSUMPTION]
     for symbol, views in latest["indices"].items():
         for name, title in VIEWS.items():
             if name in views:
@@ -158,13 +195,27 @@ def as_html(latest: dict) -> str:
     return "\n".join(cards)
 
 
-def build(source: Path, out: Path, lookback: int) -> None:
+def versioned(text: str, folder: Path, *names: str) -> str:
+    """The text with a fingerprint of each named file added to that file's address."""
+    for name in names:
+        if text.count(f'{name}"') != 1:
+            raise ValueError(f"expected exactly one link to {name}")
+        fingerprint = hashlib.sha256((folder / name).read_bytes()).hexdigest()[:10]
+        text = text.replace(f'{name}"', f'{name}?v={fingerprint}"')
+    return text
+
+
+def build(source: Path, out: Path, lookback: int, similar_days: int) -> None:
     latest = json.loads((source / "data" / "latest.json").read_text(encoding="utf-8"))
-    add_meters(latest, meter.read_history(source / "data" / meter.HISTORY_FILE), lookback)
+    add_meters(latest, meter.read_history(source / "data" / meter.HISTORY_FILE), lookback, similar_days)
     page = (source / "index.html").read_text(encoding="utf-8")
     if page.count(MARKER) != 1:
         raise ValueError(f"index.html must contain {MARKER} exactly once")
     shutil.copytree(source, out, dirs_exist_ok=True)
+    # The script comes first: its own version then changes whenever logic.js does.
+    script = versioned((source / "app.js").read_text(encoding="utf-8"), out, "logic.js")
+    (out / "app.js").write_text(script, encoding="utf-8", newline="\n")
+    page = versioned(page, out, "style.css", "vendor/chart.umd.min.js", "app.js")
     for name, text in (
         ("data/latest.json", json.dumps(latest, separators=(",", ":"), allow_nan=False)),
         ("latest.json", as_json(latest)),
@@ -178,5 +229,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Build the website that gets published.")
     parser.add_argument("out", type=Path, nargs="?", default=ROOT / "_site", help="folder to write (default: _site)")
     folder = parser.parse_args().out
-    build(ROOT / "site", folder, load_config().meter_lookback_days)
+    config = load_config()
+    build(ROOT / "site", folder, config.meter_lookback_days, config.intraday.similar_days)
     print(f"Built {folder}")

@@ -79,8 +79,14 @@ def test_latest_has_both_views_with_the_same_levels_as_the_calculator(config, ca
     assert nearest["net_gex"] == pytest.approx(nearest["call_gex"] + nearest["put_gex"], abs=0.02)
     assert [row[0] for row in nearest["strikes"]] == [24900, 25000, 25100]  # 32000 is out of range
     daily = (tmp_path / "net_gex_history.csv").read_text().splitlines()
-    assert len(daily) == 3 and f",{nearest['net_gex']},{combined['net_gex']}" in daily[2]
+    assert len(daily) == 3
+    assert f",{nearest['net_gex']},{nearest['gross_gex']},{combined['net_gex']},{combined['gross_gex']},live" in daily[2]
     assert latest["market"]["holidays"] == ["2026-12-25"]
+    assert nearest["monthly"] and 3 < nearest["sessions_to_expiry"] < 4  # 24, 28, 29 December and most of today
+    assert 0 < nearest["expected_move"]["points"] < 250 and not nearest["expected_move"]["next_session"]
+    split = combined["split"]
+    assert split["nearest"]["net_gex"] == nearest["net_gex"] and split["all"]["net_gex"] == combined["net_gex"]
+    assert split["nearest"]["share"] + split["later"]["share"] == pytest.approx(1, abs=2e-4)
     assert latest["participants"]["groups"]["FII"]["call_net"] == 505023 - 671523
 
 

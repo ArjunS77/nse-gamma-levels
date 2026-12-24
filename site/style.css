@@ -10,11 +10,11 @@
   --negative: #e76624; /* puts, negative gamma, net short */
   --flip: #00a888;
   --warning: #fbb315;
-  --zone-extreme-negative: #cf3341; /* the Net GEX meter's dial */
-  --zone-negative: #ef9a45;
+  --flip-band: rgb(0 168 136 / 0.22);
+  --move: rgb(238 240 244 / 0.1); /* the expected move's band */
+  --zone-negative: #ef9a45; /* the Net GEX meter's dial */
   --zone-neutral: #737c8c;
   --zone-positive: #a5dba6;
-  --zone-extreme-positive: #249a50;
 }
 
 * { box-sizing: border-box; margin: 0; }
@@ -69,10 +69,17 @@ h3 { font-size: 1rem; }
 .regime.negative .regime-icon { background: var(--negative); color: #14100d; }
 .regime.positive { background: rgb(51 140 237 / 0.14); }
 .regime.negative { background: rgb(231 102 36 / 0.16); }
+.regime.neutral .regime-icon { background: var(--zone-neutral); }
 .regime-name { font-weight: 650; }
 .regime-text { font-size: 0.875rem; color: #c4cad6; }
 
 .regime-value { margin-left: auto; text-align: right; }
+.net-share { font-size: 0.875rem; color: #c4cad6; white-space: nowrap; }
+.assumption { margin-top: 8px; }
+.walls-note { margin-top: -10px; }
+
+.move { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-top: 16px; }
+.move-band { font-size: 1.375rem; font-weight: 650; line-height: 1.35; }
 .net-gex { font-size: 1.25rem; font-weight: 650; line-height: 1.35; white-space: nowrap; }
 
 .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px 12px; margin: 20px 0 24px; }
@@ -89,6 +96,7 @@ h3 { font-size: 1rem; }
 .box { width: 10px; height: 10px; border-radius: 3px; }
 .box.positive { background: var(--positive); }
 .box.negative { background: var(--negative); }
+.box.move-key { background: var(--move); border: 1px solid var(--muted); }
 .diamond { width: 9px; height: 9px; background: var(--text); transform: rotate(45deg); border-radius: 1px; }
 .line { width: 18px; height: 0; border-top: 2px solid; }
 .spot-key { border-color: var(--text); }
@@ -103,23 +111,16 @@ h3 { font-size: 1rem; }
 .meter { text-align: center; }
 .meter h3 { text-align: left; }
 .gauge { display: block; width: 100%; max-width: 340px; margin: 6px auto 4px; }
-.gauge .extreme-negative { stroke: var(--zone-extreme-negative); }
 .gauge .negative { stroke: var(--zone-negative); }
 .gauge .neutral { stroke: var(--zone-neutral); }
 .gauge .positive { stroke: var(--zone-positive); }
-.gauge .extreme-positive { stroke: var(--zone-extreme-positive); }
 .gauge .ticks { fill: var(--muted); font-size: 11px; }
 .gauge .needle { fill: var(--text); stroke: var(--card); stroke-width: 1.5; }
-.gauge.empty { opacity: 0.45; }
-.gauge.empty .needle { display: none; }
 .meter-name { font-size: 1.125rem; font-weight: 650; }
 .meter-name .box { display: inline-block; margin-right: 8px; }
-.meter-name .extreme-negative { background: var(--zone-extreme-negative); }
 .meter-name .negative { background: var(--zone-negative); }
 .meter-name .neutral { background: var(--zone-neutral); }
 .meter-name .positive { background: var(--zone-positive); }
-.meter-name .extreme-positive { background: var(--zone-extreme-positive); }
-.meter-text { font-size: 0.9375rem; color: #c4cad6; max-width: 46ch; margin: 2px auto 0; }
 .meter-note { max-width: 50ch; margin: 6px auto 0; }
 .tiles.meter-facts { grid-template-columns: repeat(4, auto); justify-content: space-between; text-align: left; margin: 18px 0 0; }
 
@@ -148,7 +149,10 @@ tbody th { font-weight: 500; }
 
 footer { margin-top: 28px; max-width: 76ch; }
 footer h2 { font-size: 1rem; color: var(--text); }
+footer .later { margin-top: 24px; }
 footer p { margin-top: 8px; }
+footer ul { padding-left: 20px; }
+footer li { margin-top: 6px; }
 footer strong { color: var(--text); font-weight: 600; }
 footer a { color: var(--text); }
 

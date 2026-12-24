@@ -35,9 +35,18 @@ test("after hours, a full day is fine but a day cut short is flagged", () => {
   assert.match(check("2026-12-22T12:15:00", "2026-12-22T17:00:00").text, /stopped before the close/);
 });
 
-test("regime follows the sign of net GEX", () => {
-  assert.equal(L.regime(10).key, "positive");
-  assert.equal(L.regime(-10).key, "negative");
+test("the dial is centred on zero and stops at its ends", () => {
+  assert.deepEqual([-0.9, -0.3, 0, 0.15, 0.3, 1].map(L.dialAt), [0, 0, 50, 75, 100, 100]);
+  assert.equal(L.sessionSpan([2, 4]), "2 to 4 sessions");
+  assert.equal(L.sessionSpan([1, 1]), "1 session");
+});
+
+test("the expected move is a band during the day and a distance after the close", () => {
+  const during = L.moveBand({ spot: 25500, expected_move: { points: 90.4, next_session: false } });
+  assert.equal(during.band, "25,410 to 25,590");
+  const after = L.moveBand({ spot: 25500, expected_move: { points: 121.4, next_session: true } });
+  assert.deepEqual([after.band, after.low], ["±121 points from the open", null]);
+  assert.equal(L.moveBand({ spot: 25500, expected_move: null }).band, "Not available");
 });
 
 test("the day chart keeps one contract when nearest rolls over at expiry", () => {
