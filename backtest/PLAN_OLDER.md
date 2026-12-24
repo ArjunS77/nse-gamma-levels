@@ -121,3 +121,7 @@ Both before any outcome was calculated:
    than options price in on those days, which would otherwise look like an effect of walls. If fewer than 10 random touches
    are left, all days are used.
 2. **The method check** draws its random sets from sessions of the same kind, for the same reason.
+3. **Expected move, details the plan left open.** Realised volatility comes from 5-minute moves plus the overnight gap. The
+   live band has no separate figure for the gap, so the gap that its own settings imply is used for both current versions.
+   A to D are fitted by the average size of moves relative to the band's width. The first 20 sessions are left out, because
+   realised volatility needs them. The five forecasts of a session (the gap and four times of day) count equally.
