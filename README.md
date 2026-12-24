@@ -35,8 +35,22 @@ the same snapshot is never stored twice, and a refused GitHub run leaves the sit
 On GitHub, open **Actions > Update levels**, then **...** at the top right, and choose **Disable
 workflow** or **Enable workflow**. **Run workflow** updates the site straight away at any time.
 
-GitHub starts scheduled jobs when it has capacity, often several minutes late, and sometimes skips
-one when it is busy.
+GitHub starts scheduled jobs only when it has capacity. On 23 and 24 December 2026 it started 3 of 14 each day, all
+after the close, so an outside timer starts them on time.
+
+### Outside timer
+
+A free [cron-job.org](https://cron-job.org) job asks GitHub to run **Update levels** at 15 and 45 minutes past each
+hour from 9:15 to 15:45 IST, Monday to Friday. NSE still refuses some of GitHub's servers, so some updates fail.
+
+- **Address:** `POST https://api.github.com/repos/ArjunS77/nse-gamma-levels/actions/workflows/update.yml/dispatches`
+- **Body:** `{"ref": "main", "inputs": {"force": "false"}}`. With `false`, nothing is updated outside market hours.
+- **Headers:** `Accept: application/vnd.github+json` and `Authorization: Bearer <key>`
+- **Key:** a GitHub fine-grained token for this repository only, with **Actions: Read and write** and nothing else. It
+  can start, cancel and switch off this repository's workflows, but it cannot change files. Never commit it. It
+  expires within a year, so make a new one before then and replace it in the job.
+
+To stop it, disable the job on cron-job.org, or delete the key on GitHub.
 
 ### Windows laptop
 

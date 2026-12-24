@@ -8,7 +8,12 @@ on:
     - cron: "45 3-9 * * 1-5"   # 9:15, 10:15 ... 15:15 IST
     - cron: "15 4-9 * * 1-5"   # 9:45, 10:45 ... 14:45 IST
     - cron: "0 10 * * 1-5"     # 15:30 IST
-  workflow_dispatch:           # the "Run workflow" button, which works at any time
+  workflow_dispatch:           # the "Run workflow" button and the outside timer (see README)
+    inputs:
+      force:
+        description: Update even when the market is closed
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -36,7 +41,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          python update_site.py --push ${{ github.event_name == 'workflow_dispatch' && '--force' || '' }}
+          python update_site.py --push ${{ format('{0}', inputs.force) == 'true' && '--force' || '' }}
 
   # Pushes made by a workflow do not start other workflows, so publish from here.
   deploy:
