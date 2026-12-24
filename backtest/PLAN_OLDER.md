@@ -114,4 +114,10 @@ enter at the touched level, leave at the end of continuous trading. Nothing is e
 
 ## Changes after this was committed
 
-None yet.
+Both before any outcome was calculated:
+
+1. **Random levels are also matched on expiry day.** A wall on an expiry day is compared only with random levels on other
+   expiry days, and the same for other days. Walls sit closer to the index near expiry, and the index may move more or less
+   than options price in on those days, which would otherwise look like an effect of walls. If fewer than 10 random touches
+   are left, all days are used.
+2. **The method check** draws its random sets from sessions of the same kind, for the same reason.
