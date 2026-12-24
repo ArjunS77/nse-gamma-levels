@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -133,5 +134,6 @@ if __name__ == "__main__":  # a test, from the workflow's "Only send a test aler
     test = ("NSE levels: this is a test alert", "Real ones look like this and say which updates were missed.")
     if on_github():
         opened = open_issue(*test)
+        time.sleep(15)  # GitHub's list of open issues takes a few seconds to include a new one
         raise SystemExit(0 if opened and close_issues("The test worked, so this is closed.") else 1)
     raise SystemExit(0 if notify(*test) else 1)
