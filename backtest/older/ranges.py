@@ -64,7 +64,8 @@ def fit(table: pd.DataFrame, columns, chosen: np.ndarray, first: int) -> dict:
     beta = np.linalg.solve(squares.sum(axis=0), products.sum(axis=0))
     squares, products = squares[chosen].sum(axis=1), products[chosen].sum(axis=1)
     whole = np.linalg.matrix_rank(squares) == x.shape[1]  # a small group can be missing from a resample
-    drawn = np.linalg.solve(squares[whole], products[whole][..., None])[:, -1, 0]
+    drawn = np.full(len(chosen), np.nan)
+    drawn[whole] = np.linalg.solve(squares[whole], products[whole][..., None])[:, -1, 0]
     return {"beta": beta, "n": len(y), **{k: float(v[0]) for k, v in summary(beta[-1], drawn).items()}}
 
 
