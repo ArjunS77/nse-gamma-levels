@@ -110,10 +110,18 @@ After an expiry's 15:30 close, "Nearest" moves to the next expiry.
 
 ## What testing showed
 
-Each close's levels were tested on the next session for 90 sessions. **The walls did not hold more often than random
-levels or round numbers, and net GEX did not predict the next session's range. The expected move did work.** Inner walls,
-daily activity levels and strength ratings were tried too, failed, and are not shown. See
-[backtest/RESULTS.md](backtest/RESULTS.md).
+Each close's levels were tested on the next session, twice, with the rules committed first:
+
+| Test | Sessions | Results |
+|---|---|---|
+| First test | 90, from 13 August to 23 December 2026 | [backtest/RESULTS.md](backtest/RESULTS.md) |
+| Older data | 1,136, from January 2022 to 12 August 2026 | [backtest/RESULTS_OLDER.md](backtest/RESULTS_OLDER.md) |
+
+- **Walls failed** in both, as support and resistance. The older data also tested all seven ranks, and walls as breakout
+  levels. Both failed.
+- **Net GEX failed** in both as a guide to the next session's range, once IV was taken into account.
+- **The expected move worked** in the first test.
+- Inner walls, daily activity levels and strength ratings were tried in the first test, failed, and are not shown.
 
 ## Data files
 

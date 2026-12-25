@@ -143,28 +143,29 @@ def test_the_ratio_is_found_only_when_it_matters():
 
 
 def test_the_band_matches_the_live_formula():
+    """As the site shows it after a close, for the next session, and with IV that keeps the daily move steady."""
     from gex import intraday
     from gex.clock import IST, MarketCalendar, years_to_expiry
     from gex.config import load_config
 
     config = load_config()
-    calendar = MarketCalendar(config.market_open, config.market_close, set())
-    row = pd.Series({"day": "2024-01-02", "close_day": "2024-01-01", "iv": 0.13, "expiry": date(2024, 1, 4), "to_expiry": 3,
-                     "next_iv": 0.15, "next_expiry": date(2024, 1, 11), "to_next": 8})  # fmt: skip
-    for expiry_day, minutes in ((False, 0), (False, 225), (True, 225), (True, 315)):
-        case = row.copy()
-        if expiry_day:
-            case["expiry"], case["to_expiry"], case["next_expiry"], case["to_next"] = date(2024, 1, 2), 1, date(2024, 1, 9), 6
-        moment = datetime(2024, 1, 2, 9, 15, tzinfo=IST) + timedelta(minutes=minutes)
-        legs = pd.DataFrame([
-            {"expiry": e, "strike": 20000.0, "side": side, "ltp": 0.0, "nse_iv": 100 * iv, "oi": 1.0,
-             "sign": 1.0, "years": years_to_expiry(e, moment, config.min_minutes_to_expiry)}
-            for e, iv in ((case["expiry"], case["iv"]), (case["next_expiry"], case["next_iv"])) for side in ("CE", "PE")
-        ])  # fmt: skip
-        live = intraday.expected_move(legs, 20000.0, moment, calendar, config.risk_free_rate, config.intraday)
-        band, daily = moves.site_band(case, minutes, 375, config)
-        assert band == pytest.approx(live.points / 200, rel=1e-6)
-        assert daily == pytest.approx(live.daily / 200, rel=1e-6)
+    settings, calendar = config.intraday, MarketCalendar(config.market_open, config.market_close, set())
+    monday, friday = datetime(2024, 1, 8, 9, 15, tzinfo=IST), datetime(2024, 1, 5, 15, 30, tzinfo=IST)
+
+    def live(moment, iv, expiry=date(2024, 1, 11)):
+        years = years_to_expiry(expiry, moment)
+        legs = pd.DataFrame([{"expiry": expiry, "strike": 20000.0, "side": side, "ltp": 0.0, "nse_iv": 100 * iv, "oi": 1.0,
+                              "sign": 1.0, "years": years} for side in ("CE", "PE")])  # fmt: skip
+        return intraday.expected_move(legs, 20000.0, moment, calendar, config.risk_free_rate, settings)
+
+    close = live(friday, 0.13)
+    row = pd.Series({"em": close.daily, "spot": 20000.0})
+    assert moves.site_band(row, 0, 375, settings) == pytest.approx(close.points / 200)
+    for minutes in (0, 105, 225, 315):  # over the weekend, IV rises just enough to price the same daily move
+        moment = monday + timedelta(minutes=minutes)
+        steady = 0.13 * close.daily / live(moment, 0.13).daily
+        assert steady > 0.15
+        assert moves.site_band(row, minutes, 375, settings) == pytest.approx(live(moment, steady).points / 200)
 
 
 def test_a_wider_band_does_not_win_by_being_wider():

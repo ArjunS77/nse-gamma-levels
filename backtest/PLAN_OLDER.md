@@ -134,3 +134,10 @@ After development, before the final check:
 
 6. **Carried forward:** B1 (breaks more than random, p = 0.020), B5 (breaks less, p = 0.026) and R1 (a *higher* ratio goes
    with a larger range, p = 0.020). None survives Holm's correction over all 18. For the expected move, version C.
+
+After the final check:
+
+7. **The expected-move comparison was scored wrongly, and its result is withdrawn.** IV was held at the previous close's value
+   while the time to expiry ran down, so every band shrank after each night and weekend. The daily move priced in at the
+   close now stays the same all session, as in the first test. The final check had already been used, so it was not
+   scored again.

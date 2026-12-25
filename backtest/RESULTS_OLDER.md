@@ -2,8 +2,8 @@
 
 Rules: [PLAN_OLDER.md](PLAN_OLDER.md), committed before any outcome. Code: [older/](older/).
 
-**One of the ideas passed: an expected-move band that allows for the opening gap and for expiry days. No wall, at any rank,
-passed as a breakout, support or resistance level. Net GEX / total GEX did not pass as a guide to the next range.**
+**No wall, at any rank, passed as a breakout, support or resistance level. Net GEX / total GEX did not pass as a guide to
+the next range.** The expected-move result is withdrawn; see below.
 
 | | Sessions | Dates |
 |---|---|---|
@@ -70,38 +70,16 @@ Random sets scored as walls had p < 0.05 in 3% of tests, so the method does not 
 
 ## Expected move
 
-The score adds each band's width to a penalty for every miss, over the 50%, 68% and 90% levels. Lower is better.
-Development figures come from 10-fold cross-validation.
+**Withdrawn.** An earlier version of this file said that a band allowing for the opening gap and for expiry days had passed.
+The scoring was wrong. It kept the previous close's IV fixed while the clock ran towards expiry, which made the current
+band about 21% too narrow after weekends and 30% too narrow on expiry days. Real IV rises to make up for the time that
+passes, and the live band sees that. The new band only repaired the error.
 
-| Final check | Score | In 50% | In 68% | In 90% | Width 68% | Width needed for exactly 68% |
-|---|---|---|---|---|---|---|
-| Current site band | 1.657 | 46.2 | 61.4 | 81.1 | 0.70% | 0.83% |
-| Current, refitted | 1.637 | 55.5 | 72.7 | 92.6 | 0.93% | 0.83% |
-| A. IV with realised volatility | 1.636 | 55.7 | 73.4 | 92.7 | 0.93% | 0.82% |
-| B. Time-of-day curve | 1.638 | 55.4 | 72.7 | 92.7 | 0.93% | 0.83% |
-| **C. Gaps and expiry** | **1.616** | 54.3 | 72.5 | 92.5 | 0.92% | 0.83% |
-| D. All of them | 1.615 | 55.0 | 72.5 | 92.7 | 0.92% | 0.82% |
-
-- **C was chosen in development** (1.781, against 1.901 for the current band) **and passes.** Final check: −0.042
-  [−0.087, −0.010] against the current band and −0.022 [−0.034, −0.009] against the refitted one. Its average distance from
-  the three targets is 3.8 points, against 6.4 and 4.3.
-- **Most of the gain is on expiry days.** The current band's 68% held 49% of moves there. C's held 66%.
-- **Realised volatility and a new time-of-day curve added nothing** to IV and the curve the site already has.
-- C is now a little wide on other days: its 68% band held 73%.
-
-What C does: it takes the current formula with the previous close's IV, widens the band by 35% on expiry days and by up to
-about 12% after a gap as large as a normal day's move, and uses a separate band for the gap.
-
-**For information only,** the same fitted bands on the 90 sessions of the first test. This changed nothing.
-
-| | Score, current | Score, C | In 68%, current | In 68%, C | Expiry days in 68%, current | C |
-|---|---|---|---|---|---|---|
-| First 60 (the current band was fitted here) | 1.459 | 1.432 | 65.5 | 76.0 | 53.8 | 77.5 |
-| Last 30 | 1.849 | 1.786 | 63.8 | 76.2 | 42.9 | 68.6 |
+The site's band has not changed. The wall and range tests do not use this step, so they are not affected.
 
 ## Trading
 
-No wall or range test passed, so there is no signal to work out costs for. The expected move is a range, not a signal.
+No wall or range test passed, so there is no signal to work out costs for.
 
 ## Limits
 

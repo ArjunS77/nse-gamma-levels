@@ -9,7 +9,6 @@ Follows PLAN_OLDER.md. Every band is symmetric around the index and uses the IV 
 from __future__ import annotations
 
 import sys
-from datetime import date, datetime, time
 from pathlib import Path
 from statistics import NormalDist
 
@@ -19,9 +18,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(Path(__file__).resolve().parent)]
 
-from gex.clock import IST, years_to_expiry  # noqa: E402
 from gex.config import load_config  # noqa: E402
-from gex.intraday import LAST_HOUR  # noqa: E402
 from ranges import blocks  # noqa: E402
 from sessions import MINUTES, SYMBOLS, Sessions  # noqa: E402
 
@@ -40,25 +37,18 @@ CANDIDATES = {
 OWN_GAP_BAND = ("C gaps and expiry", "D all")
 
 
-def site_band(row, minutes: int | None, length: int, config) -> tuple[float, float]:
-    """The live formula at a time of day, in % of the index: its 68% half-width, and its daily move."""
-    settings = config.intraday
-    start = datetime.combine(date.fromisoformat(row.day), config.market_open, IST)
-    if minutes is None:
-        moment, today, ahead = datetime.combine(date.fromisoformat(row.close_day), config.market_close, IST), 0.0, 0
-    else:
-        moment = start + pd.Timedelta(minutes=minutes)
-        shape = settings.move_shape
-        today, ahead = float(np.interp(minutes / length, np.linspace(0, 1, len(shape)), shape)), 1
-    ends = datetime.combine(row.expiry, time(15, 30), IST)
-    late = (ends - moment).total_seconds() <= LAST_HOUR
-    iv, expiry, sessions = (row.next_iv, row.next_expiry, row.to_next) if late else (row.iv, row.expiry, row.to_expiry)
-    if not np.isfinite(iv):
-        return np.nan, np.nan
-    days = settings.session_share * today + sessions - ahead
-    daily = 100 * iv * np.sqrt(years_to_expiry(expiry, moment, config.min_minutes_to_expiry) / days)
-    part = np.sqrt((1 - settings.session_share) / settings.session_share) if minutes is None else np.sqrt(today)
-    return settings.move_scale * daily * part, daily
+def site_band(row, minutes: int | None, length: int, settings) -> float:
+    """The site's band at a time of day, in % of the index: its 68% half-width.
+
+    The daily move is the one options priced in at the previous close, and stays the same all session, as in the first
+    test. Working it out again from that close's IV as the clock runs would shrink it after every night and weekend,
+    because IV rises to make up for the calendar time that passes. The live band sees that rise.
+    """
+    daily = 100 * row.em / row.spot
+    if minutes is None:  # the site has no band for the gap, so this is what its settings imply
+        return settings.move_scale * daily * np.sqrt((1 - settings.session_share) / settings.session_share)
+    shape = settings.move_shape
+    return settings.move_scale * daily * np.sqrt(np.interp(minutes / length, np.linspace(0, 1, len(shape)), shape))
 
 
 def realised(bars: dict[str, np.ndarray]) -> pd.DataFrame:
@@ -75,7 +65,7 @@ def realised(bars: dict[str, np.ndarray]) -> pd.DataFrame:
 
 def table_of(data: Sessions) -> pd.DataFrame:
     """One row per index, session and time: the move that followed, the live band, and what else was known."""
-    config, out = load_config(), []
+    settings, out = load_config().intraday, []
     for symbol in SYMBOLS:
         past = realised(data.bars[symbol])
         for i, row in enumerate(data.rows[symbol].itertuples()):
@@ -83,7 +73,7 @@ def table_of(data: Sessions) -> pd.DataFrame:
             length = min(len(close), MINUTES)
             gap = 100 * np.log(opens[0] / row.spot)
             for name, minutes in TIMES.items():
-                band, daily = site_band(row, minutes, length, config)
+                band = site_band(row, minutes, length, settings)
                 now = row.spot if minutes is None else opens[min(minutes, length - 1)]
                 then = opens[0] if minutes is None else close[-1]
                 in_session = float(minutes is not None)
