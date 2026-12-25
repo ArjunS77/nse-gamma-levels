@@ -62,7 +62,9 @@ def fit(table: pd.DataFrame, columns, chosen: np.ndarray, first: int) -> dict:
     np.add.at(squares, at, x[:, :, None] * x[:, None, :])
     np.add.at(products, at, x * y[:, None])
     beta = np.linalg.solve(squares.sum(axis=0), products.sum(axis=0))
-    drawn = np.linalg.solve(squares[chosen].sum(axis=1), products[chosen].sum(axis=1)[..., None])[:, -1, 0]
+    squares, products = squares[chosen].sum(axis=1), products[chosen].sum(axis=1)
+    whole = np.linalg.matrix_rank(squares) == x.shape[1]  # a small group can be missing from a resample
+    drawn = np.linalg.solve(squares[whole], products[whole][..., None])[:, -1, 0]
     return {"beta": beta, "n": len(y), **{k: float(v[0]) for k, v in summary(beta[-1], drawn).items()}}
 
 
@@ -98,10 +100,12 @@ def main() -> None:
     for label, (low, high) in GROUPS.items():
         some = now[now["to_expiry"].between(low, high)]
         if len(some) >= 30:
-            print(line(label, fit(some, (*BASIC, "ratio_near"), chosen, first)))
+            both = BASIC if some["bank"].nunique() == 2 else ("em",)
+            print(line(label, fit(some, (*both, "ratio_near"), chosen, first)))
     low, high = now["ratio_near"].quantile([0.1, 0.9])
     change = 100 * (np.exp(main_result["value"] * (low - high)) - 1)
     print(f"Ratio at its 10th percentile ({low:+.3f}) against its 90th ({high:+.3f}): range {change:+.1f}%")
+    change_in_error = {}
     if period == "final":
         old = table[table["session"] < first]
         for name, columns in (("IV alone", BASIC), ("with extra controls", CONTROLS)):
@@ -113,9 +117,10 @@ def main() -> None:
                 beta = np.linalg.lstsq(x, y, rcond=None)[0]
                 x, y = design(check, cols)
                 error[with_ratio] = float(np.mean((y - x @ beta) ** 2))
-            print(f"Prediction error, {name}: {error[False]:.5f} without the ratio, {error[True]:.5f} with it ({100 * (error[True] / error[False] - 1):+.2f}%)")
+            change_in_error[name] = 100 * (error[True] / error[False] - 1)
+            print(f"Prediction error, {name}: {error[False]:.5f} without the ratio, {error[True]:.5f} with it ({change_in_error[name]:+.2f}%)")
     pd.to_pickle({"R1": (main_result["value"], main_result["p"]), "R1 controls": (controlled["value"], controlled["p"]),
-                  "D3": (d3["value"], d3["p"])}, folder / f"ranges_{period}.pkl")  # fmt: skip
+                  "D3": (d3["value"], d3["p"]), "R1 error": change_in_error.get("IV alone")}, folder / f"ranges_{period}.pkl")  # fmt: skip
 
 
 if __name__ == "__main__":

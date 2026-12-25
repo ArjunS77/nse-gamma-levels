@@ -10,6 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backtest" / "older"))
 
+import decide  # noqa: E402
 import moves  # noqa: E402
 import ranges  # noqa: E402
 import walls  # noqa: E402
@@ -185,3 +186,7 @@ def test_the_fit_finds_the_time_of_day_and_covers_what_it_should():
     assert model["beta"][3] == pytest.approx(np.log(0.3), abs=0.06)
     half = moves.half_widths(use, model)
     assert (np.abs(use["move"].to_numpy())[:, None] <= half).mean(axis=0) == pytest.approx([0.5, 0.68, 0.9], abs=0.005)
+
+
+def test_holm_adjusts_for_the_number_of_tests():
+    assert decide.holm({"a": 0.01, "b": 0.04, "c": 0.03}) == pytest.approx({"a": 0.03, "c": 0.06, "b": 0.06})

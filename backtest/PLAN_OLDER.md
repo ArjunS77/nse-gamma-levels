@@ -129,3 +129,8 @@ All before any outcome was calculated:
    Sessions with large moves count for the walls and for the random levels alike, and resampling does not know that. The pass
    rule stays as it is. As a second look, each rank's gap is also compared with those of 400 shuffled sets.
 5. The Diwali evening session of 12 November 2023 has no official close, so the next session uses the close before it.
+
+After development, before the final check:
+
+6. **Carried forward:** B1 (breaks more than random, p = 0.020), B5 (breaks less, p = 0.026) and R1 (a *higher* ratio goes
+   with a larger range, p = 0.020). None survives Holm's correction over all 18. For the expected move, version C.
