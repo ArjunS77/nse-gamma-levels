@@ -193,6 +193,31 @@ def only(tables: dict, data: Sessions, period: str, keep) -> dict:
     return out
 
 
+def shuffles(kind: np.ndarray, count: int, seed: int = 5):
+    """Walls dealt out to other sessions of the same kind: expiry days to expiry days, and the rest to the rest."""
+    rng = np.random.default_rng(seed)
+    for _ in range(count):
+        source = np.arange(len(kind))
+        for value in (True, False):
+            order = rng.permutation(np.flatnonzero(kind == value))
+            source[order] = np.roll(order, 1)
+        yield source
+
+
+def shuffled_p(totals: Totals, found: dict, count: int = 400) -> dict:
+    """Second look: how far each rank's gap lies from the gaps of shuffled sets, as a two-sided p-value."""
+    drawn = {name: [] for name in STATISTICS}
+    for source in shuffles(totals.expiry_day["NIFTY"], count):
+        some = gaps(totals, source)
+        for name, (top, bottom) in STATISTICS.items():
+            drawn[name].append(some[top].sum(axis=0) / some[bottom].sum(axis=0))
+    out = {}
+    for name, (top, bottom) in STATISTICS.items():
+        z = (found[top].sum(axis=0) / found[bottom].sum(axis=0) - np.mean(drawn[name], axis=0)) / np.std(drawn[name], axis=0)
+        out[name] = np.array([2 * NormalDist().cdf(-abs(v)) for v in z])
+    return out
+
+
 def show(found: dict, results: dict) -> pd.DataFrame:
     s = {k: v.sum(axis=0) for k, v in found.items()}
     rows = []
@@ -219,15 +244,8 @@ def main() -> None:
     tables, chosen = every_table(data, period, STRIKES), picks(n)
     totals = Totals(tables, expiry_day)
     if "check-method" in sys.argv:
-        rng, false_alarms = np.random.default_rng(5), []
-        fewer = picks(n, 2, 600)
-        kind = expiry_day["NIFTY"]
-        for _ in range(200):
-            source = np.arange(n)
-            for value in (True, False):
-                where = np.flatnonzero(kind == value)
-                order = rng.permutation(where)
-                source[order] = np.roll(order, 1)
+        false_alarms, fewer = [], picks(n, 2, 600)
+        for source in shuffles(expiry_day["NIFTY"], 200):
             result = test(gaps(totals, source), fewer)
             false_alarms.append(np.concatenate([result["C"]["p"], result["B"]["p"]]))
         rate = (np.array(false_alarms) < 0.05).mean(axis=0)
@@ -238,6 +256,8 @@ def main() -> None:
     found = gaps(totals)
     results = test(found, chosen)
     print(show(found, results).round(3).to_string())
+    for name, p in shuffled_p(totals, found).items():
+        print(f"second look, {name}0-{name}6 against 400 shuffled sets, p:", p.round(3))
     print("matched on expiry day:", (found["matched"].sum() / found["touched"].sum()).round(3))
     both = {kind: gaps(Totals(only(tables, data, period, lambda d, k=kind: (d == 1) == k), expiry_day)) for kind in (True, False)}
     contrast = expiry_contrast(both, chosen)

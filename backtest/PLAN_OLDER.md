@@ -114,7 +114,7 @@ enter at the touched level, leave at the end of continuous trading. Nothing is e
 
 ## Changes after this was committed
 
-Both before any outcome was calculated:
+All before any outcome was calculated:
 
 1. **Random levels are also matched on expiry day.** A wall on an expiry day is compared only with random levels on other
    expiry days, and the same for other days. Walls sit closer to the index near expiry, and the index may move more or less
@@ -125,3 +125,7 @@ Both before any outcome was calculated:
    live band has no separate figure for the gap, so the gap that its own settings imply is used for both current versions.
    A to D are fitted by the average size of moves relative to the band's width. The first 20 sessions are left out, because
    realised volatility needs them. The five forecasts of a session (the gap and four times of day) count equally.
+4. **The method check came out a little strict:** random sets had p < 0.05 in 4% of break tests and 2% of continuation tests.
+   Sessions with large moves count for the walls and for the random levels alike, and resampling does not know that. The pass
+   rule stays as it is. As a second look, each rank's gap is also compared with those of 400 shuffled sets.
+5. The Diwali evening session of 12 November 2023 has no official close, so the next session uses the close before it.
