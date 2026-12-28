@@ -1,0 +1,19 @@
+{
+ "slot": "13:15",
+ "source": "github-timer",
+ "started": "2026-12-28T13:15:47+05:30",
+ "finished": "2026-12-28T13:16:12+05:30",
+ "ok": true,
+ "indices": {
+  "NIFTY": {
+   "status": "ok",
+   "chain_time": "2026-12-28T13:15:09+05:30",
+   "problem": null
+  },
+  "BANKNIFTY": {
+   "status": "ok",
+   "chain_time": "2026-12-28T13:15:09+05:30",
+   "problem": null
+  }
+ }
+}
