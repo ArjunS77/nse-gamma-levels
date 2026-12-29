@@ -1,3 +1,3 @@
 date,expected,successful,missed,missed_times,laptop_runs,laptop_ok,github_runs,github_ok,chains_saved
 2026-12-28,14,13,1,12:15,1,1,14,13,27
-2026-12-29,1,1,0,,0,0,1,1,2
+2026-12-29,2,2,0,,0,0,2,2,4
