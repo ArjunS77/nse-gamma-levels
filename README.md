@@ -83,9 +83,10 @@ the updates add new ones as NSE announces them. Messages go to `output\site_upda
 ### Run log and alerts
 
 Every update on a trading day is recorded, whether it worked or not. An update slot counts as successful if the laptop or
-GitHub saved a chain from that half hour for both indices.
+GitHub saved a chain from that half hour for both indices. It is also marked partial if a later expiry was missing. That
+happens when NSE has just listed an expiry that has no contracts yet, which the "all expiries" view leaves out.
 
-- [LOG.md](https://github.com/ArjunS77/nse-gamma-levels/blob/chains/LOG.md) has one line per day: due, worked, missed,
+- [LOG.md](https://github.com/ArjunS77/nse-gamma-levels/blob/chains/LOG.md) has one line per day: due, worked, missed, partial,
   and how many runs worked on each computer. `log.csv` has the same, and `runs/` has the details of every run.
 - **Two missed in a row:** GitHub opens an issue assigned to the repository's owner, who gets an email, and closes it once
   updates work again. The laptop shows a Windows notification as well, in case GitHub is not running.

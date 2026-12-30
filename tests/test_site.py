@@ -8,10 +8,11 @@ import pytest
 
 from gex import participants, site_data
 from gex.chain import LEG_COLUMNS, ChainSnapshot
+from gex.chain_store import read_chain
 from gex.clock import IST, MarketCalendar
-from gex.nse_client import NSEError
+from gex.nse_client import NoContracts, NSEError, dates_text
 
-WEEKLY, MONTHLY = date(2026, 12, 29), date(2027, 1, 25)
+WEEKLY, MONTHLY, NEW = date(2026, 12, 29), date(2027, 1, 25), date(2031, 12, 30)
 NOW = datetime(2026, 12, 23, 9, 45, tzinfo=IST)
 PARTICIPANTS = '''""Participant wise Open Interest (no. of contracts) in Equity Derivatives as on Dec 22, 2026"",,
 Client Type,Future Index Long,Option Index Call Long,Option Index Put Long,Option Index Call Short,Option Index Put Short
@@ -24,18 +25,21 @@ TOTAL,4,4180147,3494739,4180147,3494739
 
 
 class FakeClient:
-    """Stands in for NSEClient. `times` are the chain times returned by successive fetches."""
+    """Stands in for NSEClient. `times` are the chain times returned by successive fetches.
 
-    def __init__(self, times=(NOW,), broken=(), fail_far=False):
-        self.times, self.broken, self.fail_far = list(times), broken, fail_far
+    `empty` are expiries that NSE lists but has no contracts for.
+    """
+
+    def __init__(self, times=(NOW,), broken=(), fail_far=False, empty=()):
+        self.times, self.broken, self.fail_far, self.empty = list(times), broken, fail_far, empty
 
     def expiries(self, symbol):
         if symbol in self.broken:
             raise NSEError("blocked")
-        return [WEEKLY, MONTHLY]
+        return sorted({WEEKLY, MONTHLY, *self.empty})
 
     def chain(self, symbol, expiries):
-        if expiries == [MONTHLY]:
+        if WEEKLY not in expiries:
             if self.fail_far:
                 raise NSEError("timeout")
             asof = NOW
@@ -43,10 +47,12 @@ class FakeClient:
             asof = self.times.pop(0) if len(self.times) > 1 else self.times[0]
         rows = [
             (expiry, strike, side, oi, 0.0, 5.0, 10.0, 12.0)
-            for expiry in expiries
+            for expiry in expiries if expiry not in self.empty
             for strike, side, oi in ((24900.0, "PE", 900.0), (25000.0, "CE", 100.0),
                                      (25000.0, "PE", 100.0), (25100.0, "CE", 800.0), (32000.0, "CE", 1.0))
         ]  # fmt: skip
+        if not rows:
+            raise NoContracts(f"NSE sent no contracts for {symbol} {dates_text(expiries)}")
         return ChainSnapshot(symbol, 25000.0, asof, pd.DataFrame(rows, columns=LEG_COLUMNS), "NSE website")
 
     def lot_sizes(self):
@@ -119,6 +125,56 @@ def test_nothing_is_written_when_everything_fails(config, calendar, tmp_path):
 def test_nearest_still_updates_when_far_expiries_fail(config, calendar, tmp_path):
     done, latest = run(config, calendar, tmp_path, FakeClient(fail_far=True))
     assert done == ["NIFTY", "BANKNIFTY"] and "all" not in latest["indices"]["NIFTY"]
+
+
+def views_and_results(config, calendar, folder, client, now=NOW):
+    results = {}
+    _, latest = run(config, calendar, folder, client, now=now, results=results)
+    return latest["indices"]["NIFTY"], results["NIFTY"]
+
+
+def test_a_new_expiry_without_contracts_does_not_hold_back_the_others(config, calendar, tmp_path):
+    whole, complete = views_and_results(config, calendar, tmp_path / "a", FakeClient())
+    views, result = views_and_results(config, calendar, tmp_path / "b", FakeClient(empty=(NEW,)))
+    assert views == whole  # it had nothing in it, so no number changes
+    assert complete == (NOW.isoformat(), None)
+    assert result == (NOW.isoformat(), "2 of 3 expiries. NSE sent no contracts for 30-Dec-2031")
+    saved, _ = read_chain(config.chains_dir / "2026-12-23" / "NIFTY_094500.json.gz")
+    assert saved.expiries == [WEEKLY, MONTHLY]
+
+
+def test_the_combined_view_is_not_updated_without_an_expiry_that_matters(config, calendar, tmp_path):
+    before, _ = views_and_results(config, calendar, tmp_path, FakeClient())
+    assert before["all"]["main_expiries"] == ["2026-12-29", "2027-01-25"]
+    for minutes in (30, 60):  # it is remembered for as long as it is missing
+        later = NOW + timedelta(minutes=minutes)
+        client = FakeClient([later], empty=(MONTHLY, NEW))
+        client.chain = with_a_little_of(NEW, client.chain) if minutes == 60 else client.chain
+        views, result = views_and_results(config, calendar, tmp_path, client, now=later)
+        assert views["nearest"]["chain_time"] == later.isoformat() and views["all"] == before["all"]
+        assert "NSE sent no contracts for" in result[1] and "25-Jan-2027" in result[1]
+
+
+def with_a_little_of(expiry, chain):
+    """The same client, but `expiry` now has a single contract open."""
+
+    def changed(symbol, expiries):
+        if expiry not in expiries:
+            return chain(symbol, expiries)
+        legs = pd.DataFrame([(expiry, 25000.0, "CE", 1.0, 0.0, 1.0, 10.0, 12.0)], columns=LEG_COLUMNS)
+        return ChainSnapshot(symbol, 25000.0, NOW, legs, "NSE website")
+
+    return changed
+
+
+def test_an_expiry_with_almost_no_open_interest_does_not_matter():
+    legs = pd.DataFrame({"expiry": [WEEKLY, WEEKLY, MONTHLY, NEW], "oi": [600.0, 400.0, 1.5, 0.5]})
+    assert site_data.main_expiries(legs) == ["2026-12-29", "2027-01-25"]
+
+
+def test_a_failure_part_way_is_reported_as_partial(config, calendar, tmp_path):
+    _, result = views_and_results(config, calendar, tmp_path, FakeClient(fail_far=True))
+    assert result == (NOW.isoformat(), "1 of 2 expiries. timeout")
 
 
 def test_waits_at_the_open_for_todays_chain(config, calendar, tmp_path):

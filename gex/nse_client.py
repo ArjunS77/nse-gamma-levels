@@ -46,6 +46,10 @@ class NotFound(NSEError):
     """The address does not exist: NSE moved it, or there is no file for that day."""
 
 
+class NoContracts(NSEError):
+    """NSE answered, but with no contracts for the expiry. A newly listed one is like this until it trades."""
+
+
 class NSEClient:
     def __init__(self, config: Config, sleep=time.sleep, session_factory=requests.Session):
         self.config = config
@@ -102,7 +106,8 @@ class NSEClient:
         return found
 
     def chain(self, symbol: str, expiries: list[date]) -> ChainSnapshot:
-        frames, spot, asof = [], None, None
+        """Every expiry asked for, together. One that has no contracts yet is left out, with a note."""
+        frames, empty, spot, asof = [], [], None, None
         for index, expiry in enumerate(expiries):
             if index:
                 self._sleep(self.config.pause_seconds)
@@ -110,14 +115,21 @@ class NSEClient:
                 f"{HOME}/api/option-chain-v3",
                 {"type": "Indices", "symbol": symbol, "expiry": expiry.strftime("%d-%b-%Y")},
             )
-            legs, this_spot, this_asof = parse_chain(payload, expiry)
+            try:
+                legs, this_spot, this_asof = parse_chain(payload, expiry)
+            except NoContracts:
+                empty.append(expiry)
+                continue
             frames.append(legs)
             if asof is None or this_asof >= asof:
                 spot, asof = this_spot, this_asof
+        if not frames:
+            raise NoContracts(f"NSE sent no contracts for {symbol} {dates_text(empty)}")
         legs = pd.concat(frames, ignore_index=True)
         if legs.empty or legs["oi"].sum() <= 0:
             raise NSEError(f"NSE returned no open interest for {symbol}")
-        return ChainSnapshot(symbol, spot, asof, legs, source="NSE website")
+        notes = [f"NSE has no contracts yet for {dates_text(empty)}."] if empty else []
+        return ChainSnapshot(symbol, spot, asof, legs, source="NSE website", notes=notes)
 
     # -- Reference data -----------------------------------------------------
 
@@ -138,6 +150,8 @@ class NSEClient:
 
 def parse_chain(payload: dict, expiry: date) -> tuple[pd.DataFrame, float, datetime]:
     records = payload.get("records") or {}
+    if records.get("data") == []:  # NSE lists a new expiry before it has any contracts to show
+        raise NoContracts(f"NSE sent no contracts for {expiry:%d-%b-%Y}")
     spot = float(records.get("underlyingValue") or 0)
     if spot <= 0 or not records.get("timestamp"):
         raise NSEError("NSE's reply had no spot price or timestamp")
@@ -163,6 +177,10 @@ def parse_chain(payload: dict, expiry: date) -> tuple[pd.DataFrame, float, datet
                 )
             )
     return pd.DataFrame(rows, columns=LEG_COLUMNS), spot, asof
+
+
+def dates_text(expiries: list[date]) -> str:
+    return ", ".join(f"{expiry:%d-%b-%Y}" for expiry in expiries)
 
 
 def parse_lot_sizes(text: str) -> dict[str, dict[str, int]]:

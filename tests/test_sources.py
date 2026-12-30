@@ -90,6 +90,45 @@ def test_parse_chain_refuses_another_expirys_contracts():
         parse_chain({"records": records}, date(2027, 1, 5))
 
 
+def reply_for(expiry, oi=5, spot=25465.2):
+    leg = {"expiryDate": f"{expiry:%d-%m-%Y}", "openInterest": oi, "lastPrice": 3, "impliedVolatility": 11}
+    return Reply(payload={"records": {"timestamp": "30-Dec-2026 09:45:00", "underlyingValue": spot,
+                                      "data": [{"strikePrice": 25000, "CE": leg}]}})  # fmt: skip
+
+
+# What NSE sends for an expiry it has listed that has no contracts yet, seen on 30 December 2026.
+EMPTY = Reply(payload={
+    "records": {"data": [], "timestamp": "", "underlyingValue": 0, "expiryDates": ["05-Jan-2027"], "strikePrices": [1]},
+    "filtered": {"data": [], "CE": {"totOI": 0, "totVol": 0}, "PE": {"totOI": 0, "totVol": 0}},
+})  # fmt: skip
+NEW = [date(2027, 1, 5), date(2027, 1, 12), date(2031, 12, 30)]
+
+
+@pytest.mark.parametrize("position", [0, 1, 2])
+def test_an_expiry_without_contracts_is_left_out_and_the_rest_are_kept(config, position):
+    replies = [reply_for(expiry) for expiry in NEW]
+    replies[position] = EMPTY
+    client, log = client_with(config, replies)
+    snap = client.chain("NIFTY", NEW)
+    assert snap.expiries == [expiry for expiry in NEW if expiry != NEW[position]]
+    assert (snap.spot, snap.asof) == (25465.2, datetime(2026, 12, 30, 9, 45, tzinfo=IST))
+    assert snap.notes == [f"NSE has no contracts yet for {NEW[position]:%d-%b-%Y}."]
+    assert log["sessions"] == 1  # an empty expiry is an answer, so it is not asked for again
+
+
+def test_a_chain_with_nothing_in_it_is_still_a_failure(config):
+    client, _ = client_with(config, [EMPTY] * 3)
+    with pytest.raises(NSEError, match="no contracts for NIFTY 05-Jan-2027, 12-Jan-2027, 30-Dec-2031"):
+        client.chain("NIFTY", NEW)
+
+
+@pytest.mark.parametrize("records", [{}, {"timestamp": "", "underlyingValue": 0}, {"data": [{"strikePrice": 1}]}])
+def test_a_damaged_reply_is_not_taken_for_an_empty_expiry(config, records):
+    client, _ = client_with(config, [reply_for(NEW[0]), Reply(payload={"records": records, "filtered": {}})])
+    with pytest.raises(NSEError, match="no spot price or timestamp"):
+        client.chain("NIFTY", NEW[:2])
+
+
 def test_lot_sizes_by_month_and_config_backup(config):
     text = "UNDERLYING ,SYMBOL ,DEC-26 ,JAN-27 \nNIFTY 50 ,NIFTY ,65 ,75 \n"
     assert parse_lot_sizes(text) == {"NIFTY": {"DEC-26": 65, "JAN-27": 75}}

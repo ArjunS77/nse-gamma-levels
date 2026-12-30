@@ -4,7 +4,8 @@
   log.csv, LOG.md                      one line per trading day, worked out from those files
 
 They sit next to the saved chains, on the `chains` branch. An update is due at every slot (9:15, 9:45 and so
-on). A slot is covered if any computer saved a chain from around that time for every index.
+on). A slot is covered if any computer saved a chain from around that time for every index. It is partial if one
+of those chains was missing an expiry in every run.
 """
 
 from __future__ import annotations
@@ -19,10 +20,11 @@ from .clock import IST, MarketCalendar
 from .config import Config
 
 OLDEST = timedelta(minutes=15)  # a chain from longer before its slot than this is an old one
-OK, OLD, FAILED = "ok", "old", "failed"
+OK, PARTIAL, OLD, FAILED = "ok", "partial", "old", "failed"
+SAVED = (OK, PARTIAL)  # today's chain was saved. A partial one has the nearest expiry but not every later one.
 COLUMNS = [
-    "date", "expected", "successful", "missed", "missed_times", "laptop_runs", "laptop_ok", "github_runs", "github_ok",
-    "chains_saved",
+    "date", "expected", "successful", "missed", "missed_times", "partial", "partial_times", "laptop_runs", "laptop_ok",
+    "github_runs", "github_ok", "chains_saved",
 ]  # fmt: skip
 
 
@@ -51,23 +53,25 @@ def slot_of(moment: datetime, config: Config) -> datetime | None:
     return next((slot for slot in reversed(slots(moment.date(), config)) if slot <= moment), None)
 
 
-def outcome(chain_time: str | None, slot: datetime) -> str:
+def outcome(chain_time: str | None, slot: datetime, problem: str | None = None) -> str:
     if chain_time is None:
         return FAILED
-    return OK if datetime.fromisoformat(chain_time) >= slot - OLDEST else OLD
+    if datetime.fromisoformat(chain_time) < slot - OLDEST:
+        return OLD
+    return PARTIAL if problem else OK
 
 
 def record(folder: Path, started: datetime, finished: datetime, who: str, results: dict, config: Config) -> dict:
-    """Save one run. `results` maps each index to its chain time, or to None and the reason."""
+    """Save one run. `results` maps each index to its chain time and what was missing, or to None and the reason."""
     slot = slot_of(started, config)
     indices = {
-        symbol: {"status": outcome(chain_time, slot), "chain_time": chain_time, "problem": problem}
+        symbol: {"status": outcome(chain_time, slot, problem), "chain_time": chain_time, "problem": problem}
         for symbol, (chain_time, problem) in results.items()
     }
     run = {
         "slot": f"{slot:%H:%M}", "source": who, "started": started.isoformat(timespec="seconds"),
         "finished": finished.isoformat(timespec="seconds"),
-        "ok": all(entry["status"] == OK for entry in indices.values()), "indices": indices,
+        "ok": all(entry["status"] in SAVED for entry in indices.values()), "indices": indices,
     }  # fmt: skip
     path = _day(folder, started.date()) / f"{started:%H%M%S}_{who}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -89,13 +93,25 @@ def missed(folder: Path, day: date, now: datetime, config: Config) -> tuple[list
     for at, end in zip(times, times[1:] + [datetime.combine(day, datetime.min.time(), IST) + timedelta(hours=18)]):
         label = f"{at:%H:%M}"
         tried = [run for run in runs if run["slot"] == label]
-        saved = {symbol for run in tried for symbol, entry in run["indices"].items() if entry["status"] == OK}
-        covered = saved >= set(config.symbols)
+        covered = _have(tried, SAVED) >= set(config.symbols)
         if covered or tried or end <= now:
             due.append(label)
             if not covered:
                 lost.append(label)
     return due, lost
+
+
+def partial(folder: Path, day: date, covered: list[str], config: Config) -> list[str]:
+    """The covered slots in which no run saved every expiry of some index."""
+    runs = runs_on(folder, day)
+    return [
+        label for label in covered
+        if not _have([run for run in runs if run["slot"] == label], (OK,)) >= set(config.symbols)
+    ]  # fmt: skip
+
+
+def _have(runs: list[dict], statuses: tuple[str, ...]) -> set[str]:
+    return {symbol for run in runs for symbol, entry in run["indices"].items() if entry["status"] in statuses}
 
 
 def gaps(due: list[str], lost: list[str]) -> list[list[str]]:
@@ -125,9 +141,11 @@ def write_log(folder: Path, calendar: MarketCalendar, now: datetime, config: Con
 
 def _summary(folder: Path, day: date, now: datetime, config: Config) -> dict:
     due, lost = missed(folder, day, now, config)
+    some = partial(folder, day, [label for label in due if label not in lost], config)
     row = {
         "date": day.isoformat(), "expected": len(due), "successful": len(due) - len(lost), "missed": len(lost),
-        "missed_times": " ".join(lost), "chains_saved": len(list((folder / day.isoformat()).glob("*.json.gz"))),
+        "missed_times": " ".join(lost), "partial": len(some), "partial_times": " ".join(some),
+        "chains_saved": len(list((folder / day.isoformat()).glob("*.json.gz"))),
     }  # fmt: skip
     for place in ("laptop", "github"):
         mine = [run for run in runs_on(folder, day) if run["source"].startswith(place)]
@@ -140,13 +158,17 @@ def _page(folder: Path, rows: list[dict], config: Config) -> str:
     lines = [
         "# Update log", "",
         f"Saved chains take up {size:.1f} MB. GitHub asks for repositories to stay under 1,000 MB.", "",
-        "| Day | Due | Worked | Missed | Laptop worked | GitHub worked | Chains saved |",
-        "|---|---|---|---|---|---|---|",
+        "Partial updates are counted as worked: the nearest expiry was saved, but a later one was missing.", "",
+        "| Day | Due | Worked | Missed | Partial | Laptop worked | GitHub worked | Chains saved |",
+        "|---|---|---|---|---|---|---|---|",
     ]  # fmt: skip
     for row in reversed(rows[-250:]):
-        lost = f"{row['missed']} ({row['missed_times'].replace(' ', ', ')})" if row["missed"] else "0"
+        lost, some = (
+            f"{row[name]} ({row[f'{name}_times'].replace(' ', ', ')})" if row[name] else "0"
+            for name in ("missed", "partial")
+        )
         lines.append(
-            f"| {row['date']} | {row['expected']} | {row['successful']} | {lost} | {row['laptop_ok']} of "
+            f"| {row['date']} | {row['expected']} | {row['successful']} | {lost} | {some} | {row['laptop_ok']} of "
             f"{row['laptop_runs']} | {row['github_ok']} of {row['github_runs']} | {row['chains_saved']} |"
         )
     if rows:
@@ -161,12 +183,19 @@ def describe(run: dict) -> str:
     """One run in words, such as 'NIFTY 09:15:42, BANKNIFTY failed: HTTP 403'."""
     parts = []
     for symbol, entry in run["indices"].items():
-        time = (entry["chain_time"] or "")[11:19]
+        time, problem = (entry["chain_time"] or "")[11:19], (entry["problem"] or "").replace("|", "/")
         parts.append({
-            OK: f"{symbol} {time}", FAILED: f"{symbol} failed: {(entry['problem'] or '').replace('|', '/')}",
+            OK: f"{symbol} {time}", PARTIAL: f"{symbol} {time} (partial, {problem})",
+            FAILED: f"{symbol} failed: {problem}",
             OLD: f"{symbol} old chain from {(entry['chain_time'] or '')[:10]} {time}",
         }[entry["status"]])  # fmt: skip
     return ", ".join(parts)
+
+
+def verdict(run: dict) -> str:
+    if not run["ok"]:
+        return "missed"
+    return "partial" if any(entry["status"] == PARTIAL for entry in run["indices"].values()) else "worked"
 
 
 def _day(folder: Path, day: date) -> Path:

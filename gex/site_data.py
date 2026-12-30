@@ -18,17 +18,17 @@ from pathlib import Path
 import pandas as pd
 
 from . import intraday, meter, participants
-from .chain import ChainSnapshot
 from .chain_store import save_chain
 from .clock import IST, MarketCalendar, now_ist
 from .config import Config
 from .csv_source import CSVError
 from .levels import GexResult, analyse, ranked_walls
 from .loader import choose_expiries
-from .nse_client import NSEClient, NSEError
+from .nse_client import NSEClient, NSEError, dates_text
 from .reference import lot_sizes_for
 
 VIEWS = ("nearest", "all")
+NEGLIGIBLE = 0.001  # an expiry with less than this share of the open interest cannot move the combined levels
 WALLS_SHOWN = 7  # on each side, counting the main wall
 HISTORY_FIELDS = [
     "chain_time", "expiry", "spot", "net_gex", "call_gex", "put_gex", "call_wall", "put_wall",
@@ -111,8 +111,21 @@ def split_view(result: GexResult) -> dict:
     }
 
 
-def fetch_views(symbol: str, config: Config, client: NSEClient, calendar: MarketCalendar, now=now_ist) -> dict[str, dict]:
-    """The nearest-expiry view, plus all expiries combined if NSE returns every one."""
+def main_expiries(legs: pd.DataFrame) -> list[str]:
+    """The expiries with enough open interest to matter to the combined view."""
+    held = legs.groupby("expiry")["oi"].sum()
+    return [expiry.isoformat() for expiry in held.index[held >= NEGLIGIBLE * held.sum()]]
+
+
+def fetch_views(
+    symbol: str, config: Config, client: NSEClient, calendar: MarketCalendar, now=now_ist, needed=(),
+) -> tuple[dict[str, dict], str | None]:  # fmt: skip
+    """The nearest-expiry view, plus all expiries combined, and what was missing if anything was.
+
+    An expiry that NSE has only just listed has no contracts yet, and the combined view goes ahead without it.
+    `needed` are the expiries that mattered last time. If one of those is missing the combined view is not
+    updated, because its levels would be wrong.
+    """
     expiries = choose_expiries(client.expiries(symbol), "all", now())
     lots, warning = lot_sizes_for(config, client, symbol, expiries)
     if warning:
@@ -120,21 +133,26 @@ def fetch_views(symbol: str, config: Config, client: NSEClient, calendar: Market
     nearest = client.chain(symbol, expiries[:1])
     views = {"nearest": make_view(analyse(nearest, {expiries[0]: lots[expiries[0]]}, config), config, calendar)}
     views["nearest"]["monthly"] = intraday.is_monthly(expiries[0], expiries)
+    arrived, problem = nearest, None
     try:
-        legs = [nearest.legs]
         if len(expiries) > 1:
-            legs.append(client.chain(symbol, expiries[1:]).legs)
-        # Both views use the nearest expiry's spot and time, so they always agree.
-        combined = ChainSnapshot(
-            symbol, nearest.spot, nearest.asof, pd.concat(legs, ignore_index=True), nearest.source
-        )
-        result = analyse(combined, lots, config)
-        views["all"] = make_view(result, config, calendar) | {"split": split_view(result)}
+            later = client.chain(symbol, expiries[1:])
+            # Both views use the nearest expiry's spot and time, so they always agree.
+            arrived = replace(nearest, legs=pd.concat([nearest.legs, later.legs], ignore_index=True))
+        absent = [expiry for expiry in expiries if expiry not in arrived.expiries]
+        if absent:
+            problem = f"NSE sent no contracts for {dates_text(absent)}"
+        if any(expiry.isoformat() in needed for expiry in absent):
+            raise NSEError(problem)
+        result = analyse(arrived, lots, config)
+        views["all"] = make_view(result, config, calendar) | {
+            "split": split_view(result), "main_expiries": main_expiries(arrived.legs),
+        }  # fmt: skip
     except NSEError as error:
-        print(f"{symbol}: the all-expiries view was not updated ({error})")
-    # `legs` has every expiry that arrived, so a chain without the later ones is still kept.
-    save_chain(config.chains_dir, replace(nearest, legs=pd.concat(legs, ignore_index=True)), lots)
-    return views
+        problem = str(error)
+        print(f"{symbol}: the all-expiries view was not updated ({problem})")
+    save_chain(config.chains_dir, arrived, lots)  # even if later expiries are missing
+    return views, problem and f"{len(arrived.expiries)} of {len(expiries)} expiries. {problem}"
 
 
 def read_json(path: Path, default):
@@ -194,26 +212,27 @@ def update(
     Just after the open NSE can still be showing the previous day's chain. In that case
     this waits a minute and tries again, up to `patience` times, before giving up.
     An index that fails keeps its previous numbers, which the page will mark as old.
-    `results` receives each index's chain time, or None and what went wrong, for the run log.
+    `results` receives each index's chain time and what was missing, or None and what went wrong, for the run log.
     """
     latest_path = folder / "latest.json"
     latest = read_json(latest_path, {"indices": {}})
     updated, results = [], {} if results is None else results
     for symbol in config.symbols:
+        needed = latest["indices"].get(symbol, {}).get("all", {}).get("main_expiries", ())
         try:
-            views = fetch_views(symbol, config, client, calendar, now)
+            views, missing = fetch_views(symbol, config, client, calendar, now, needed)
             while patience > 0 and is_behind(views, calendar, config.site_last_update, now()):
                 shown = views["nearest"]["chain_time"][:16]
                 print(f"{symbol}: NSE is still showing the chain from {shown}. Trying again in a minute.")
                 patience -= 1
                 sleep(60)
-                views = fetch_views(symbol, config, client, calendar, now)
+                views, missing = fetch_views(symbol, config, client, calendar, now, needed)
         except Exception as error:  # one index failing in any way must not stop the other, or the run log
             problem = str(error) if isinstance(error, (NSEError, CSVError)) else f"{type(error).__name__}: {error}"
             print(f"{symbol} failed: {problem}")
             results[symbol] = (None, problem)
             continue
-        results[symbol] = (views["nearest"]["chain_time"], None)
+        results[symbol] = (views["nearest"]["chain_time"], missing)
         add_to_history(folder, symbol, views)
         meter.record(folder / meter.HISTORY_FILE, symbol, views)
         latest["indices"].setdefault(symbol, {}).update(views)

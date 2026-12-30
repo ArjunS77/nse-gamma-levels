@@ -54,6 +54,22 @@ def test_a_slot_needs_every_index_from_any_computer(config):
     assert runlog.missed(config.chains_dir, MONDAY, at("09:48"), config) == (["09:15", "09:45"], [])
 
 
+def test_a_partial_chain_counts_as_saved_but_is_marked(config):
+    short = {"NIFTY": (at("09:15:05").isoformat(), "1 of 18 expiries. No reply | HTTP 403"),
+             "BANKNIFTY": (at("09:15:06").isoformat(), None)}  # fmt: skip
+    run = runlog.record(config.chains_dir, at("09:15:10"), at("09:16"), "github-timer", short, config)
+    assert run["ok"] and runlog.verdict(run) == "partial"
+    assert runlog.describe(run) == "NIFTY 09:15:05 (partial, 1 of 18 expiries. No reply / HTTP 403), BANKNIFTY 09:15:06"
+    assert runlog.missed(config.chains_dir, MONDAY, at("09:20"), config) == (["09:15"], [])
+    assert runlog.partial(config.chains_dir, MONDAY, ["09:15"], config) == ["09:15"]
+    assert runlog.verdict(add(config, "09:17:10", "laptop", bank=None)) == "missed"
+    assert runlog.partial(config.chains_dir, MONDAY, ["09:15"], config) == []  # the laptop had all of NIFTY
+
+
+def test_an_old_partial_chain_is_still_old(config):
+    assert runlog.outcome("2026-12-24T15:45:00+05:30", at("09:15"), "1 of 18 expiries") == runlog.OLD
+
+
 def test_a_slot_nobody_tried_counts_only_once_it_is_over(config):
     add(config, "09:15:10")
     assert runlog.missed(config.chains_dir, MONDAY, at("10:14"), config) == (["09:15"], [])

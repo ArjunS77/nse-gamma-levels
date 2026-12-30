@@ -80,7 +80,7 @@ def run(args: argparse.Namespace, config: Config, client: NSEClient, calendar: M
             discard()
     if trading and fetch:
         entry = runlog.record(config.chains_dir, started, now_ist(), runlog.source(args.force), results, config)
-        print(f"Slot {entry['slot']}: {'worked' if entry['ok'] else 'missed'}. {runlog.describe(entry)}")
+        print(f"Slot {entry['slot']}: {runlog.verdict(entry)}. {runlog.describe(entry)}")
         if not entry["ok"] and alerts.on_github():
             print(f"::warning::{runlog.describe(entry)}")
         elif not entry["ok"]:

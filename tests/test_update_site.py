@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 
 import pytest
 from test_runlog import CALENDAR_HOLIDAYS, at
-from test_site import FakeClient
+from test_site import NEW, FakeClient
 
 import update_site
 from gex import alerts, archive, site_data
@@ -42,10 +42,10 @@ class World:
     def github(self, *args, **kwargs):
         return self.run("true", *args, **kwargs)
 
-    def run(self, on_github, now, chain="same", broken=(), force=False):
+    def run(self, on_github, now, chain="same", broken=(), force=False, empty=()):
         """`chain` is the time NSE's chain carries, or the same as `now`."""
         self.now = now if isinstance(now, datetime) else at(now)
-        client = FakeClient([self.now if chain == "same" else chain], broken=broken)
+        client = FakeClient([self.now if chain == "same" else chain], broken=broken, empty=empty)
         client.participant_oi = lambda day: ""
         self.patch.setenv("GITHUB_ACTIONS", on_github)
         self.patch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
@@ -68,6 +68,19 @@ class World:
 @pytest.fixture
 def world(tmp_path, config, monkeypatch):
     return World(tmp_path, config, monkeypatch)
+
+
+def test_partial_updates_are_marked_in_the_log_without_an_alert(world, capsys):
+    for time in ("09:15:40", "09:45:40", "10:15:40"):
+        assert world.github(time, empty=(NEW,)) == 0
+    assert world.github("10:45:40") == 0
+    assert "Slot 09:15: partial. NIFTY 09:15:40 (partial, 2 of 3 expiries." in capsys.readouterr().out
+    day = world.day()
+    assert (day["successful"], day["missed"], day["partial"]) == ("4", "0", "3")
+    assert day["partial_times"] == "09:15 09:45 10:15" and world.sent == []
+    page = (world.chains_dir / "LOG.md").read_text(encoding="utf-8")
+    assert "| 2026-12-28 | 4 | 4 | 0 | 3 (09:15, 09:45, 10:15) | 0 of 0 | 4 of 4 | 8 |" in page
+    assert "BANKNIFTY 09:15:40 (partial, 2 of 3 expiries. NSE sent no contracts for 30-Dec-2031)" in page
 
 
 LAST_SESSION = at("15:45", date(2026, 12, 24))
