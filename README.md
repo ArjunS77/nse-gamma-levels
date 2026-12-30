@@ -193,7 +193,7 @@ pip install -r requirements.txt
 | `python update_site.py --force` | Refresh the website's data on this computer only |
 | `python build_site.py` | Build the published site into `_site/` |
 | `python -m http.server 8765 --directory _site` | View it at <http://localhost:8765> |
-| `python -m pytest` and `node --test tests/logic.test.mjs` | Run the tests |
+| `python -m pytest` and `node --test "tests/*.test.mjs"` | Run the tests |
 
 ### If NSE blocks the command-line tool
 
@@ -295,7 +295,9 @@ Changing `refresh_minutes` only changes the wording on the page. The real times 
 | `backtest/` | The test of the levels: rules, results and code |
 | `backfill.py` | Fills gaps in the meter's history from NSE's end-of-day files |
 | `gex/participants.py` | Participant-wise open interest |
-| `site/` | The web page. `logic.js` has the rules, `app.js` draws it, Chart.js is in `vendor/` |
+| `site/` | The web page. `logic.js` has the rules, `app.js` loads and draws the levels, `style.css` lays them out |
+| `site/effects.js`, `effects.css`, `effects/` | The 3D scene, start-up, radar, log, cursor and sound. They only listen to `app.js`, so the page still shows every level without them. The FX button switches between full, lite and still |
+| `site/vendor/`, `site/fonts/` | Chart.js, Three.js, Orbitron and JetBrains Mono, kept here so the page needs no other website. `tools/three-entry.js` says how the Three.js file is made |
 | `gex/nse_client.py`, `gex/csv_source.py`, `gex/loader.py`, `gex/reference.py` | Getting data |
 | `gex/chain_store.py`, `gex/archive.py` | Save the option chains, read them back, and share them on their branch |
 | `gex/runlog.py`, `gex/alerts.py` | The record of due and missed updates, and the alerts |

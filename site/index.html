@@ -5,30 +5,82 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>NSE Gamma Levels: NIFTY and BANKNIFTY GEX</title>
   <meta name="description" content="Gamma exposure levels for NIFTY and BANKNIFTY options, updated every 30 minutes in market hours.">
-  <meta name="theme-color" content="#0d1016">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23161a22'/%3E%3Cpath d='M16 6h10v5H16zM16 21h6v5h-6z' fill='%23338ced'/%3E%3Cpath d='M7 13.500h9v5H7z' fill='%23e76624'/%3E%3C/svg%3E">
+  <meta name="theme-color" content="#020308">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23020308'/%3E%3Ccircle cx='16' cy='16' r='11' fill='none' stroke='%2319e6ff' stroke-width='2.500' stroke-dasharray='26 8'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%238dff2a'/%3E%3C/svg%3E">
+  <link rel="preload" href="fonts/jetbrains-mono.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/orbitron.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="effects.css">
   <link rel="alternate" type="application/json" href="latest.json">
   <link rel="alternate" type="text/plain" href="latest.txt">
+  <script>
+    // How much moves (see effects/motion.js) and which start-up plays, decided before anything is drawn.
+    (() => {
+      const root = document.documentElement;
+      let saved, booted;
+      try { saved = localStorage.getItem("fx"); booted = localStorage.getItem("booted"); } catch { /* not allowed */ }
+      const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const small = matchMedia("(pointer: coarse), (max-width: 759px)").matches;
+      root.dataset.fx = ["full", "lite", "still"].includes(saved) ? saved : calm ? "still" : small ? "lite" : "full";
+      if (root.dataset.fx !== "still") root.dataset.boot = booted ? "short" : "long";
+    })();
+  </script>
 </head>
 <body>
+  <canvas id="world" aria-hidden="true"></canvas>
+  <div id="boot" aria-hidden="true">
+    <div class="boot-core">
+      <svg viewBox="-60 -60 120 120">
+        <circle class="boot-track" r="50"/><circle class="boot-arc" r="50" pathLength="100"/>
+        <circle class="boot-teeth" r="42"/><circle class="boot-teeth inner" r="35"/>
+      </svg>
+      <span class="boot-percent">0%</span>
+    </div>
+    <div class="boot-log"></div>
+    <p class="boot-skip">Press any key or tap to skip</p>
+  </div>
+
   <header class="page-head">
     <div>
-      <h1>NSE Gamma Levels</h1>
+      <h1 class="glitch" data-text="NSE Gamma Levels">NSE Gamma Levels</h1>
       <p class="muted">Where option hedging may slow or speed up NIFTY and BANKNIFTY</p>
     </div>
-    <p id="market" class="market" role="status">Updated every 30 minutes in market hours.</p>
+    <div class="controls">
+      <span id="beacon" class="beacon" hidden></span>
+      <p id="market" class="market" role="status">Updated every 30 minutes in market hours.</p>
+      <p id="clock" class="clock" hidden></p>
+      <button id="sound" class="hud-button" type="button" aria-pressed="false" hidden>Sound off</button>
+      <button id="fx" class="hud-button" type="button" hidden></button>
+    </div>
   </header>
+  <!-- Every value in the ticker is also in the cards, so screen readers skip it. -->
+  <div id="ticker" class="ticker" aria-hidden="true" hidden></div>
 
   <main>
     <noscript><p class="alert">The charts and the warning for old data need JavaScript. Check the update time below.</p></noscript>
-    <div id="cards" class="cards">
+    <div class="deck">
+      <div id="cards" class="cards">
 <!-- levels -->
+      </div>
+      <aside id="bay" class="bay" aria-label="Today at a glance" hidden>
+        <div class="core-window"></div>
+        <p class="core-key muted">Left is NIFTY, right is BANK NIFTY. Core: green for positive gamma, red for negative, cyan for neutral. Towers: net GEX by strike, with spot in white.</p>
+        <section class="panel pulse">
+          <h3>Pulse</h3>
+          <canvas role="img"></canvas>
+          <p class="muted"></p>
+        </section>
+        <section class="panel terminal">
+          <h3>Log</h3>
+          <ol role="log" aria-live="off" aria-label="Changes in the levels through the day" tabindex="0"></ol>
+        </section>
+      </aside>
     </div>
-    <section id="participants" class="card" hidden></section>
+    <section id="participants" class="panel" hidden></section>
   </main>
 
   <footer class="muted">
+    <section class="panel">
     <h2>How to read this</h2>
     <p><strong>Net GEX</strong> estimates how much index dealers must trade to stay hedged after a 1% move, in Rs crore.
       With <strong>positive gamma</strong> they would trade against the move, and with <strong>negative gamma</strong> with
@@ -48,7 +100,9 @@
       Days before 23 December 2026 are worked out from NSE's end-of-day files.</p>
     <p><strong>Zero gamma</strong> is the range of index levels where net GEX would be in the neutral zone, around the level
       where it would change sign.</p>
-    <h2 class="later">What testing showed</h2>
+    </section>
+    <section class="panel">
+    <h2>What testing showed</h2>
     <p>Each close's levels were tested on the next session, twice: on 1,136 sessions from January 2022 to August 2026, and
       on 90 more up to 23 December 2026.</p>
     <ul>
@@ -64,13 +118,15 @@
       These are estimates for information, not investment advice.</p>
     <p>Data: NSE option chain. Not affiliated with NSE. The levels are also available as
       <a href="latest.json">latest.json</a> and <a href="latest.txt">latest.txt</a>.</p>
+    </section>
   </footer>
 
   <template id="card-template">
-    <article class="card index-card">
+    <article class="index-card">
+      <section class="panel lead">
       <header class="card-head">
         <div>
-          <h2 class="name"></h2>
+          <h2 class="name glitch"></h2>
           <p class="expiry muted"></p>
         </div>
         <div class="toggle" role="group">
@@ -106,20 +162,28 @@
         <p class="move-band"></p>
         <p class="move-note muted"></p>
       </section>
+      </section>
 
-      <dl class="tiles levels"></dl>
-      <p class="walls-note muted">The walls show where net gamma is largest. In a 90-session test they did not act as support or resistance.</p>
+      <section class="reactors">
+        <dl class="tiles levels"></dl>
+        <div class="ring-notes">
+        <p class="walls-note muted">The walls show where net gamma is largest. In a 90-session test they did not act as support or resistance.</p>
+        <p class="ring-note muted">The bright arc fills as spot gets closer to the level: full at the level, empty 5% away.</p>
+        </div>
+      </section>
 
-      <section class="chart-block walls" hidden>
+      <section class="panel walls" hidden>
         <h3>All call and put walls</h3>
         <p class="muted">Untested open-interest levels, not support or resistance. Ranked by net GEX, strongest first.</p>
+        <canvas class="radar" role="img"></canvas>
+        <p class="radar-note muted">Spot is the centre. Call walls are above it and put walls below, further out when further from spot. Bigger dots have more net GEX.</p>
         <div class="table-wrap"><table>
           <thead><tr><th scope="col">Rank</th><th scope="col">Call wall</th><th scope="col">Net GEX, Cr</th><th scope="col">Put wall</th><th scope="col">Net GEX, Cr</th></tr></thead>
           <tbody></tbody>
         </table></div>
       </section>
 
-      <section class="chart-block meter">
+      <section class="panel meter">
         <h3>Net GEX meter</h3>
         <svg class="gauge" viewBox="-135 -126 270 148" role="img">
           <!-- app.js sets where each arc starts and ends. pathLength="100" makes the whole dial 100 long. -->
@@ -140,7 +204,7 @@
         <dl class="tiles meter-facts"></dl>
       </section>
 
-      <section class="chart-block split" hidden>
+      <section class="panel split" hidden>
         <h3>Net GEX by expiry</h3>
         <div class="table-wrap"><table>
           <thead><tr><th scope="col">Expiries</th><th scope="col">Net GEX</th><th scope="col">Net / total</th><th scope="col">Share of total</th></tr></thead>
@@ -149,7 +213,7 @@
         <p class="split-note muted"></p>
       </section>
 
-      <section class="chart-block">
+      <section class="panel">
         <h3>Net GEX by strike</h3>
         <p class="legend"><span><i class="box positive"></i>Calls outweigh puts</span><span><i class="box negative"></i>Puts outweigh calls</span><span><i class="diamond"></i>Max gamma strike</span><span class="band-key"><i class="box move-key"></i>Expected move</span></p>
         <div class="chart bars"><canvas role="img"></canvas></div>
@@ -162,7 +226,7 @@
         </details>
       </section>
 
-      <section class="chart-block">
+      <section class="panel">
         <h3 class="day-title"></h3>
         <p class="legend">
           <span><i class="line spot-key"></i>Spot</span><span><i class="line call-key"></i>Call wall</span>
@@ -175,6 +239,7 @@
   </template>
 
   <script src="vendor/chart.umd.min.js"></script>
+  <script type="module" src="effects.js" onerror="delete document.documentElement.dataset.boot"></script>
   <script type="module" src="app.js"></script>
 </body>
 </html>

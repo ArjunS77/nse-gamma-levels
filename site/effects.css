@@ -1,0 +1,141 @@
+/* Light and movement. The scripts behind it are in effects/. Rules under "Movement" apply only while the page is allowed
+   to move: data-fx on the root element is "full" or "lite", and "still" for people who ask for less motion. */
+
+#world { display: none; position: fixed; inset: 0; width: 100%; height: 100%; z-index: -2; }
+.fx-world #world { display: block; }
+
+/* Scanlines over everything, and darker corners behind the text. They never change, so they cost nothing to keep. */
+:root[data-fx] body::after, :root[data-fx] body::before { content: ""; position: fixed; inset: 0; pointer-events: none; }
+:root[data-fx] body::after { z-index: 40; background: repeating-linear-gradient(0deg, rgb(25 230 255 / 0.03) 0 1px, transparent 1px 3px); }
+:root[data-fx] body::before { z-index: -1; background: radial-gradient(ellipse at 50% 45%, transparent 55%, rgb(0 0 0 / 0.65)); }
+
+/* The split into magenta and cyan, like a badly aligned projector. */
+h1, .name { text-shadow: -1.5px 0 rgb(255 43 214 / 0.8), 1.5px 0 rgb(25 230 255 / 0.8), 0 0 26px rgb(25 230 255 / 0.55); }
+
+/* A number that is still counting up is greyed, so that it is not read as a level. */
+.counting { color: var(--muted) !important; opacity: 0.55; text-shadow: none !important; }
+
+/* ---- Start-up ---- */
+
+@property --hole { syntax: "<percentage>"; inherits: false; initial-value: 0%; }
+
+#boot { display: none; position: fixed; inset: 0; z-index: 100; overflow: hidden; color: #a9ecd2; background: rgb(0 0 0 / calc(1 - var(--charge, 0) * 0.62)); }
+:root[data-boot] #boot, #boot.open { display: block; }
+/* If the scripts never arrive, the black screen still goes away and the page still appears. */
+:root[data-boot] #boot { animation: boot-gone 0s 9s forwards; }
+:root[data-boot] :is(.page-head, .ticker, main, footer) { opacity: 0; animation: boot-shown 0s 9s forwards; }
+@keyframes boot-gone { to { visibility: hidden; pointer-events: none; } }
+@keyframes boot-shown { to { opacity: 1; } }
+
+.boot-core { position: absolute; left: 50%; top: 42%; width: min(58vmin, 420px); aspect-ratio: 1; translate: -50% -50%; opacity: 0; transition: opacity 0.4s; }
+.charging .boot-core { opacity: 1; }
+.boot-core svg { width: 100%; height: 100%; fill: none; stroke: var(--cyan); overflow: visible; }
+.boot-track { stroke-opacity: 0.18; stroke-width: 3; }
+.boot-arc { stroke-width: 3; stroke-dasharray: 100; stroke-dashoffset: 100; transform: rotate(-90deg); filter: drop-shadow(0 0 3px var(--cyan)); }
+.boot-teeth { stroke-width: 2.5; stroke-dasharray: 1.4 4; stroke-opacity: 0.55; animation: spin 9s linear infinite; }
+.boot-teeth.inner { stroke: var(--magenta); stroke-width: 1; stroke-dasharray: 38 17; animation: spin 4s linear infinite reverse; }
+.boot-percent { position: absolute; left: 0; right: 0; top: 103%; text-align: center; font: 900 1.9rem var(--display); color: var(--text); text-shadow: -2px 0 var(--magenta), 2px 0 var(--cyan), 0 0 30px var(--cyan); }
+.boot-log { position: absolute; left: clamp(18px, 5vw, 80px); bottom: clamp(64px, 11vh, 120px); max-width: calc(100vw - 36px); font-size: clamp(0.75rem, 1.6vw, 0.95rem); line-height: 1.8; }
+.boot-log p::before { content: "> "; color: var(--cyan); }
+.boot-title { color: var(--text); font-weight: 700; }
+.boot-log p:last-child::after { content: "█"; color: var(--cyan); margin-left: 4px; animation: blink 0.9s steps(2, jump-none) infinite; }
+.boot-skip { position: absolute; right: clamp(18px, 5vw, 80px); bottom: 26px; font-size: 0.75rem; color: var(--muted); }
+/* One tear in the picture, then the core bursts. Never more than two flashes in a second. */
+#boot.glitch .boot-core, #boot.glitch .boot-log { animation: tear 0.26s steps(4) both; }
+#boot.open { pointer-events: none; animation: boot-open 1s cubic-bezier(0.2, 0.7, 0.2, 1) forwards; -webkit-mask: radial-gradient(circle at 50% 42%, transparent var(--hole), #000 calc(var(--hole) + 16%)); mask: radial-gradient(circle at 50% 42%, transparent var(--hole), #000 calc(var(--hole) + 16%)); }
+#boot.open .boot-core { scale: 3; opacity: 0; transition: scale 0.7s ease-out, opacity 0.45s; }
+#boot.open :is(.boot-log, .boot-skip) { opacity: 0; transition: opacity 0.2s; }
+@keyframes boot-open { from { --hole: 0%; opacity: 1; } to { --hole: 135%; opacity: 0; } }
+@keyframes tear { 0% { translate: 0 0; } 25% { translate: -14px 2px; filter: hue-rotate(80deg); } 50% { translate: 18px -3px; } 75% { translate: -7px 0; filter: hue-rotate(-60deg); } }
+@keyframes spin { to { rotate: 1turn; } }
+@keyframes blink { to { opacity: 0; } }
+
+/* ---- Cursor and shockwaves, only with a mouse and only at the full level ---- */
+
+.orb, .orb-trail, .orb-ring { position: fixed; left: 0; top: 0; z-index: 90; pointer-events: none; border-radius: 50%; will-change: transform; }
+.orb { width: 12px; height: 12px; margin: -6px; background: radial-gradient(circle, #fff 25%, var(--cyan) 60%); box-shadow: 0 0 14px 3px var(--cyan); }
+.orb-ring { width: 38px; height: 38px; margin: -19px; border: 1.5px solid rgb(25 230 255 / 0.75); transition: opacity 0.2s, border-color 0.2s; }
+.orb-ring.over { border-color: var(--magenta); box-shadow: 0 0 18px var(--magenta), inset 0 0 12px rgb(255 43 214 / 0.5); }
+.orb-trail { width: 10px; height: 10px; margin: -5px; background: radial-gradient(circle, var(--cyan), transparent 70%); }
+.has-orb, .has-orb * { cursor: none !important; }
+.shockwave { position: fixed; z-index: 89; width: 280px; height: 280px; margin: -140px; pointer-events: none; border-radius: 50%; border: 2px solid var(--cyan); box-shadow: 0 0 26px var(--cyan), inset 0 0 26px var(--magenta); animation: shock 0.7s ease-out forwards; }
+@keyframes shock { from { transform: scale(0); opacity: 0.95; } to { transform: scale(1); opacity: 0; } }
+
+/* ---- Movement ---- */
+
+:root:is([data-fx="full"], [data-fx="lite"]) {
+  /* Panels build themselves the first time they are seen. Each one adds .seen through effects.js. */
+  &.fx-ready :is(.panel, .reactors):not(.seen) { opacity: 0; }
+  & :is(.panel, .reactors).seen { animation: build 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: var(--delay, 0s); }
+  &.opening :is(.panel, .reactors).seen { animation-name: burst; animation-duration: 0.95s; }
+
+  /* A band of light passes down each panel now and then. */
+  & .panel::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none; translate: 0 -100%;
+    background: linear-gradient(transparent, rgb(25 230 255 / 0.1) 97%, rgb(25 230 255 / 0.5)) bottom / 100% 110px no-repeat;
+    animation: sweep 9s linear infinite; animation-delay: var(--sweep, 0s);
+  }
+  & .panel::before { transition: background-size 0.35s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  & .panel:hover::before { --arm: 52px; }
+
+  & .rig .halo { animation: breathe 2.6s ease-in-out infinite; }
+  & .rig .teeth-layer { animation: spin 26s linear infinite; }
+  & .rig .bracket-layer { animation: spin 11s linear infinite reverse; }
+  & .rig .sparks-a { animation: spin 7s linear infinite; }
+  & .rig .sparks-b { animation: spin 12s linear infinite reverse; }
+  & .rig .arc, & .rig .soft { transition: stroke-dashoffset 1.2s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  & .reactor:hover .rig :is(.teeth-layer, .bracket-layer) { animation-duration: 3s; }
+
+  & .gauge .needle { transition: transform 1.2s cubic-bezier(0.3, 1.5, 0.5, 1); }
+  & .regime-icon { animation: throb 2.4s ease-in-out infinite; }
+  & .beacon.live::before { animation: throb 1.2s ease-in-out infinite; }
+
+  & .ticker-track { animation: run var(--run, 60s) linear infinite; }
+  & .ticker:hover .ticker-track { animation-play-state: paused; }
+
+  & .holo-tip.on { animation: tip 0.24s steps(5) both; }
+  & .orb-ring { transition: opacity 0.2s, border-color 0.2s, box-shadow 0.2s; }
+
+  /* Slices of the heading slip sideways for a moment. The copy is made of the same words, so screen readers skip it. */
+  & .glitch { position: relative; width: fit-content; }
+  & .glitch::before, & .glitch::after {
+    content: attr(data-text); content: attr(data-text) / ""; position: absolute; inset: 0; opacity: 0; white-space: nowrap; pointer-events: none;
+    animation: slip 7.3s steps(1) infinite; color: var(--cyan); text-shadow: none;
+  }
+  & .glitch::after { color: var(--magenta); animation-name: slip-other; animation-delay: 0.05s; }
+}
+
+@keyframes build {
+  0% { opacity: 0; scale: 0.96 0.9; filter: brightness(2.2); }
+  25% { opacity: 0.75; } 40% { opacity: 0.35; }
+  100% { opacity: 1; scale: 1; filter: none; }
+}
+@keyframes burst {
+  0% { opacity: 0; scale: 0.35; translate: var(--from, 0) 60px; filter: brightness(3); }
+  60% { opacity: 1; }
+  100% { opacity: 1; scale: 1; translate: 0 0; filter: none; }
+}
+@keyframes sweep { 0%, 45% { translate: 0 -100%; } 100% { translate: 0 110px; } }
+@keyframes breathe { 0%, 100% { opacity: 0.28; transform: scale(0.97); } 50% { opacity: 0.6; transform: scale(1.03); } }
+@keyframes throb { 50% { opacity: 0.55; } }
+@keyframes run { to { transform: translateX(-50%); } }
+@keyframes tip {
+  0% { opacity: 0; clip-path: inset(48% 0 48% 0); filter: hue-rotate(90deg); }
+  40% { opacity: 1; clip-path: inset(18% 0 30% 0); translate: 5px 0; }
+  70% { clip-path: inset(6% 0 8% 0); translate: -3px 0; }
+  100% { opacity: 1; clip-path: inset(0); translate: 0 0; filter: none; }
+}
+@keyframes slip {
+  0%, 90%, 100% { opacity: 0; }
+  91% { opacity: 0.9; clip-path: inset(12% 0 62% 0); transform: translateX(-7px); }
+  93% { opacity: 0.9; clip-path: inset(58% 0 18% 0); transform: translateX(9px); }
+  95% { opacity: 0.9; clip-path: inset(34% 0 44% 0); transform: translateX(-4px); }
+  97% { opacity: 0; }
+}
+@keyframes slip-other {
+  0%, 90%, 100% { opacity: 0; }
+  91% { opacity: 0.9; clip-path: inset(64% 0 8% 0); transform: translateX(8px); }
+  93% { opacity: 0.9; clip-path: inset(8% 0 74% 0); transform: translateX(-10px); }
+  95% { opacity: 0.9; clip-path: inset(46% 0 30% 0); transform: translateX(5px); }
+  97% { opacity: 0; }
+}

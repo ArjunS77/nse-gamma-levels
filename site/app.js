@@ -1,4 +1,7 @@
+// Loads the levels and draws them. The effects (effects.js) only listen to the events sent from here, so the page
+// works without them.
 import * as L from "./logic.js";
+import * as holo from "./effects/hologram.js";
 
 const NAMES = { NIFTY: "NIFTY 50", BANKNIFTY: "BANK NIFTY" };
 const RELOAD_MS = 2 * 60000;
@@ -9,24 +12,25 @@ const MUTED = colour("muted");
 const LINE = colour("line");
 const POSITIVE = colour("positive");
 const NEGATIVE = colour("negative");
+const CALL = colour("call");
+const PUT = colour("put");
 const FLIP = colour("flip");
 const MOVE = colour("move");
 const FLIP_BAND = colour("flip-band");
+const RING_REACH = 0.05; // a ring is empty when spot is this far from its level
 
 Chart.defaults.color = MUTED;
 Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
-Chart.defaults.font.size = 12;
+Chart.defaults.font.size = 11;
 Chart.defaults.animation = false;
 Chart.defaults.maintainAspectRatio = false;
-Object.assign(Chart.defaults.plugins.tooltip, {
-  backgroundColor: "#262c38", titleColor: INK, bodyColor: INK, borderColor: LINE, borderWidth: 1,
-  padding: 10, displayColors: false, titleFont: { weight: 600 },
-});
+Object.assign(Chart.defaults.plugins.tooltip, { enabled: false, external: holo.tooltip, displayColors: false });
 Chart.defaults.plugins.legend.display = false;
 
 let latest = null;
 let history = null;
 const cards = new Map();
+const tell = (name, detail) => document.dispatchEvent(new CustomEvent(`levels:${name}`, { detail }));
 
 /* ---- Loading ---- */
 
@@ -40,15 +44,21 @@ async function getJson(path) {
 async function load() {
   try {
     const fresh = await getJson("latest.json");
-    if (latest && fresh.generated_at === latest.generated_at) return refreshAges();
+    if (latest && fresh.generated_at === latest.generated_at) {
+      tell("checked", { time: Date.now() });
+      return refreshAges();
+    }
     history = await getJson(`history/${fresh.history_date}.json`);
     latest = fresh;
     render();
+    tell("loaded", { latest, history });
   } catch (error) {
     console.error(error);
+    tell("failed", { time: Date.now() });
     if (!latest) {
       const status = document.getElementById("market");
       status.textContent = "The newest levels could not be loaded. Reload to try again. Check the update time below.";
+      status.classList.add("failed");
     }
   }
   refreshAges();
@@ -69,7 +79,7 @@ function render() {
 function createCard(symbol) {
   const root = document.getElementById("card-template").content.cloneNode(true).querySelector("article");
   const card = { symbol, root, view: "nearest", charts: {}, find: (selector) => root.querySelector(selector) };
-  card.find(".name").textContent = NAMES[symbol] ?? symbol;
+  card.find(".name").textContent = card.find(".name").dataset.text = NAMES[symbol] ?? symbol;
   card.find(".toggle").setAttribute("aria-label", `${NAMES[symbol] ?? symbol} expiries`);
   for (const button of root.querySelectorAll(".toggle button")) {
     button.addEventListener("click", () => {
@@ -97,6 +107,7 @@ function drawCard(card) {
   card.find(".spot").textContent = L.price(data.spot);
 
   const { zone, name, text } = data.meter;
+  card.root.className = `index-card ${zone}`;
   card.find(".regime").className = `regime ${zone}`;
   card.find(".regime-icon").textContent = { positive: "+", negative: "−", neutral: "0" }[zone];
   card.find(".regime-name").textContent = name;
@@ -117,6 +128,7 @@ function drawCard(card) {
   drawSplit(card, views);
   drawBars(card, data);
   drawDay(card);
+  tell("drawn", { symbol: card.symbol, root: card.root, data });
 }
 
 function fillTiles(list, tiles) {
@@ -124,7 +136,10 @@ function fillTiles(list, tiles) {
     ...tiles.map(([name, value, note, key]) => {
       const tile = element("div");
       const label = element("dt", name);
-      if (key) {
+      if (key?.ring) {
+        tile.className = `reactor ${key.ring}${value.length > 9 ? " wide" : ""}`;
+        label.append(reactorRing(key.closeness));
+      } else if (key) {
         const mark = element("i", "", key === "diamond" ? "diamond" : "");
         if (key !== "diamond") mark.style.background = key;
         label.prepend(mark);
@@ -135,12 +150,35 @@ function fillTiles(list, tiles) {
   );
 }
 
+/** The moving parts of a ring: dots, teeth, and an arc that is `closeness` (0 to 1) full. */
+function reactorRing(closeness) {
+  const rig = element("span", "", "rig");
+  rig.setAttribute("aria-hidden", "true");
+  const layer = (name, parts) => `<svg class="${name}" viewBox="-50 -50 100 100">${parts}</svg>`;
+  const circle = (name, radius, extra = "") => `<circle class="${name}" r="${radius}" pathLength="100" ${extra}/>`;
+  const full = `transform="rotate(-90)" stroke-dasharray="100" stroke-dashoffset="${(100 - closeness * 100).toFixed(1)}"`;
+  const sparks = (count, radius, size) => Array.from({ length: count }, (_, i) => {
+    const [turn, far] = [i * 2.4, radius + (i % 3) * 1.7];
+    return `<circle cx="${(far * Math.cos(turn)).toFixed(1)}" cy="${(far * Math.sin(turn)).toFixed(1)}" r="${size - (i % 3) * 0.35}"/>`;
+  }).join("");
+  rig.innerHTML = [
+    '<i class="halo"></i>',
+    layer("", circle("track", 44) + (closeness > 0 ? circle("soft", 44, full) + circle("arc", 44, full) : "")),
+    layer("teeth-layer", circle("teeth", 38.5)),
+    layer("bracket-layer", circle("bracket", 48)),
+    layer("sparks sparks-a", sparks(6, 46, 1.5)),
+    layer("sparks sparks-b", sparks(5, 40, 1.2)),
+  ].join("");
+  return rig;
+}
+
 function drawLevels(card, data) {
+  const ring = (name, at) => ({ ring: name, closeness: at == null ? 0 : Math.max(0, 1 - Math.abs(at / data.spot - 1) / RING_REACH) });
   fillTiles(card.find(".levels"), [
-    ["Call wall", L.level(data.call_wall), L.distance(data.call_wall, data.spot, "None above spot"), POSITIVE],
-    ["Put wall", L.level(data.put_wall), L.distance(data.put_wall, data.spot, "None below spot"), NEGATIVE],
+    ["Call wall", L.level(data.call_wall), L.distance(data.call_wall, data.spot, "None above spot"), ring("call", data.call_wall)],
     ["Zero gamma", data.flip == null ? "–" : `${L.level(data.flip_low)}–${L.level(data.flip_high)}`,
-      data.flip == null ? "None within 10% of spot" : `Crosses at ${L.level(data.flip)}`, FLIP],
+      data.flip == null ? "None within 10% of spot" : `Crosses at ${L.level(data.flip)}`, ring("flip", data.flip)],
+    ["Put wall", L.level(data.put_wall), L.distance(data.put_wall, data.spot, "None below spot"), ring("put", data.put_wall)],
     ["Max gamma strike", L.level(data.max_gamma), L.distance(data.max_gamma, data.spot, "Not available"), "diamond"],
     ["Max pain", L.level(data.max_pain), L.distance(data.max_pain, data.spot)],
     ["Put-call ratio", L.ratio(data.pcr_oi), "By open interest"],
@@ -221,6 +259,7 @@ function refreshAges() {
   line.textContent = status.isOpen
     ? `Market open. Updates every ${latest.refresh_minutes} minutes.`
     : "Market closed. Showing the last levels.";
+  let warned = false;
   for (const card of cards.values()) {
     const data = latest.indices[card.symbol][card.view];
     const age = L.freshness(data.chain_time, now, latest.market, latest.stale_minutes);
@@ -228,7 +267,9 @@ function refreshAges() {
     if (alert.textContent !== age.text) alert.textContent = age.text;
     alert.hidden = !age.warn;
     card.find(".updated").textContent = age.warn ? "" : age.text;
+    warned ||= age.warn;
   }
+  tell("status", { isOpen: status.isOpen, warned });
 }
 
 /* ---- Net GEX by strike ---- */
@@ -236,8 +277,8 @@ function refreshAges() {
 function levelMarks(data) {
   return [
     { at: data.spot, name: "Spot", colour: INK, solid: true },
-    { at: data.call_wall, name: "Call wall", colour: POSITIVE },
-    { at: data.put_wall, name: "Put wall", colour: NEGATIVE },
+    { at: data.call_wall, name: "Call wall", colour: CALL },
+    { at: data.put_wall, name: "Put wall", colour: PUT },
     { at: data.flip, name: "Zero gamma", colour: FLIP },
   ].filter((mark) => mark.at != null);
 }
@@ -249,6 +290,7 @@ const levelLines = {
     const { ctx, chartArea: area, scales } = chart;
     const marks = options.marks ?? [];
     ctx.save();
+    ctx.globalAlpha = holo.shown(chart);
     for (const { low, high, colour: fill } of options.bands ?? []) {
       const top = scales.y.getPixelForValue(high);
       ctx.fillStyle = fill;
@@ -258,16 +300,19 @@ const levelLines = {
     const lineAt = marks.map((mark) => scales.y.getPixelForValue(mark.at));
     const textAt = L.spread(lineAt, 30, area.top + 14, area.bottom - 14);
     ctx.save();
+    ctx.globalAlpha = holo.shown(chart);
     ctx.textBaseline = "middle";
     marks.forEach((mark, index) => {
       const y = lineAt[index];
       ctx.lineWidth = mark.solid ? 2 : 1.75;
       ctx.setLineDash(mark.solid ? [] : [6, 4]);
-      ctx.strokeStyle = mark.colour;
+      ctx.strokeStyle = ctx.shadowColor = mark.colour;
+      ctx.shadowBlur = 12;
       ctx.beginPath();
       ctx.moveTo(area.left, y);
       ctx.lineTo(area.right, y);
       ctx.stroke();
+      ctx.shadowBlur = 0;
       ctx.setLineDash([]);
       ctx.lineWidth = 1;
       ctx.strokeStyle = MUTED;
@@ -317,8 +362,9 @@ function drawBars(card, data) {
     data: {
       datasets: [{
         data: points,
-        backgroundColor: points.map((point) => (point.x >= 0 ? POSITIVE : NEGATIVE)),
-        borderRadius: 3, barPercentage: 0.8, categoryPercentage: 1, maxBarThickness: 18,
+        borderColor: points.map((point) => (point.x >= 0 ? POSITIVE : NEGATIVE)),
+        backgroundColor: (bar) => holo.energy(bar.raw?.x >= 0 ? POSITIVE : NEGATIVE, 0.35, 1, true)(bar),
+        borderRadius: 2, barPercentage: 0.8, categoryPercentage: 1, maxBarThickness: 18,
       }],
     },
     options: {
@@ -350,7 +396,7 @@ function drawBars(card, data) {
         },
       },
     },
-    plugins: [levelLines],
+    plugins: [holo.reveal, holo.glow, holo.laser, levelLines],
   };
   card.charts.bars?.destroy();
   const canvas = card.find(".bars canvas");
@@ -359,6 +405,7 @@ function drawBars(card, data) {
     `Net GEX by strike. ${marks.map((mark) => `${mark.name} ${L.level(mark.at)}`).join(", ")}, Max gamma strike ${L.level(data.max_gamma)}. The table below has every value.`,
   );
   card.charts.bars = new Chart(canvas, config);
+  holo.drawOnSight(card.charts.bars);
 
   card.find(".strikes tbody").replaceChildren(
     ...[...points].reverse().map((point) => {
@@ -372,22 +419,6 @@ function drawBars(card, data) {
 }
 
 /* ---- Levels through the day ---- */
-
-const crosshair = {
-  id: "crosshair",
-  beforeDatasetsDraw(chart) {
-    const active = chart.tooltip?.getActiveElements() ?? [];
-    if (!active.length) return;
-    const { ctx, chartArea: area } = chart;
-    ctx.save();
-    ctx.strokeStyle = MUTED;
-    ctx.beginPath();
-    ctx.moveTo(active[0].element.x, area.top);
-    ctx.lineTo(active[0].element.x, area.bottom);
-    ctx.stroke();
-    ctx.restore();
-  },
-};
 
 function drawDay(card) {
   const rows = L.dayRows(history.indices[card.symbol]?.[card.view] ?? []);
@@ -407,16 +438,16 @@ function drawDay(card) {
   const dot = rows.length > 1 ? 2 : 5;
   const series = (name, field, borderColor, extra = {}) => ({
     label: name, data: rows.map((row) => ({ x: row.minutes, y: row[field] })), borderColor,
-    backgroundColor: borderColor, borderWidth: 2, pointRadius: dot, pointHoverRadius: 5, clip: 10, ...extra,
+    backgroundColor: borderColor, borderWidth: 2, pointBackgroundColor: borderColor, pointRadius: dot, pointHoverRadius: 6, clip: 10, ...extra,
   });
   const config = {
     type: "line",
     data: {
       datasets: [
-        series("Spot", "spot", INK, { borderWidth: 2.5, tension: 0.2 }),
+        series("Spot", "spot", INK, { borderWidth: 2.5, tension: 0.2, fill: "start", backgroundColor: holo.energy("#19e6ff", 0.24, 0) }),
         series("Zero gamma", "flip", FLIP),
-        series("Put wall", "put_wall", NEGATIVE, { stepped: true, borderDash: [6, 5] }),
-        series("Call wall", "call_wall", POSITIVE, { stepped: true }),
+        series("Put wall", "put_wall", PUT, { stepped: true, borderDash: [6, 5] }),
+        series("Call wall", "call_wall", CALL, { stepped: true }),
       ],
     },
     options: {
@@ -437,7 +468,7 @@ function drawDay(card) {
       },
       plugins: {
         tooltip: {
-          displayColors: true, usePointStyle: true, boxWidth: 8,
+          displayColors: true,
           itemSort: (a, b) => b.raw.y - a.raw.y,
           callbacks: {
             title: ([item]) => `${L.clockLabel(item.raw.x)} IST`,
@@ -446,12 +477,13 @@ function drawDay(card) {
         },
       },
     },
-    plugins: [crosshair],
+    plugins: [holo.reveal, holo.glow, holo.laser],
   };
   card.charts.day?.destroy();
   const canvas = card.find(".day canvas");
   canvas.setAttribute("aria-label", `Spot, call wall, put wall and zero gamma at ${rows.length} times on ${L.dayLabel(history.date)}.`);
   card.charts.day = new Chart(canvas, config);
+  holo.drawOnSight(card.charts.day);
 }
 
 /* ---- Participant-wise open interest ---- */
@@ -510,6 +542,11 @@ function element(tag, text = "", className = "") {
   if (className) node.className = className;
   return node;
 }
+
+// The charts' labels are drawn once, so draw them again when the page's own font arrives.
+document.fonts.ready.then(() => {
+  for (const { charts } of cards.values()) for (const chart of Object.values(charts)) chart.update("none");
+});
 
 load();
 setInterval(load, RELOAD_MS);

@@ -3,6 +3,7 @@
 import copy
 import html
 import json
+import posixpath
 import re
 import shutil
 
@@ -108,13 +109,19 @@ def test_a_changed_script_or_style_gets_a_new_address(latest, tmp_path):
     shutil.copytree(build_site.ROOT / "site", source, ignore=shutil.ignore_patterns("data"))
     (source / "data").mkdir()
     (source / "data" / "latest.json").write_text(json.dumps(latest))
+    ours = {path.relative_to(source).as_posix() for path in source.rglob("*") if path.suffix in (".js", ".css")}
 
     def addresses():
         build_site.build(source, out, 60, 20)
-        text = (out / "index.html").read_text(encoding="utf-8") + (out / "app.js").read_text(encoding="utf-8")
-        found = dict(re.findall(r'"(?:\./)?([\w./]+\.(?:js|css))\?v=(\w{10})"', text))
-        assert set(found) == {"style.css", "vendor/chart.umd.min.js", "app.js", "logic.js"}
-        assert not re.search(r'(?:src|href|from) ?=? ?"[\w./]+\.(?:js|css)"', text)  # none left without a version
+        found = {}
+        for name in {"index.html"} | {name for name in ours if not name.startswith("vendor/")}:
+            text = (out / name).read_text(encoding="utf-8")
+            for link, version in re.findall(r'"([\w./]+\.(?:js|css))\?v=(\w{10})"', text):
+                target = posixpath.normpath(posixpath.join(posixpath.dirname(name), link))
+                # The browser loads a script once per address, so every file must ask for the same one.
+                assert found.setdefault(target, version) == version
+            assert not re.search(r'(?:src=|href=|from |import |import\()"[\w./]+\.(?:js|css)"', text)  # none without one
+        assert set(found) == ours
         return found
 
     def changed(name):
@@ -126,8 +133,21 @@ def test_a_changed_script_or_style_gets_a_new_address(latest, tmp_path):
 
     assert addresses() == addresses()
     assert changed("style.css") == {"style.css"}
-    assert changed("logic.js") == {"logic.js", "app.js"}
     assert changed("app.js") == {"app.js"}
+    assert changed("vendor/three.min.js") == {"vendor/three.min.js", "effects/world.js", "effects.js"}
+    assert changed("logic.js") == {
+        "logic.js", "app.js", "effects.js", "effects/feed.js", "effects/hud.js", "effects/radar.js",
+    }  # fmt: skip
+
+
+def test_scripts_that_lead_back_to_themselves_or_nowhere_are_refused(tmp_path):
+    (tmp_path / "one.js").write_text('import "./two.js";')
+    (tmp_path / "two.js").write_text('import { one } from "./one.js";')
+    with pytest.raises(ValueError, match="leads back to itself"):
+        build_site.add_versions("one.js", tmp_path, {})
+    (tmp_path / "two.js").write_text('import("./missing.js");')
+    with pytest.raises(FileNotFoundError):
+        build_site.add_versions("one.js", tmp_path, {})
 
 
 def test_a_page_without_the_marker_is_refused(latest, tmp_path):

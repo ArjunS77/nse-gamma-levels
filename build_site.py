@@ -18,6 +18,8 @@ import argparse
 import hashlib
 import html
 import json
+import posixpath
+import re
 import shutil
 from datetime import date, datetime
 from pathlib import Path
@@ -195,27 +197,42 @@ def as_html(latest: dict) -> str:
     return "\n".join(cards)
 
 
-def versioned(text: str, folder: Path, *names: str) -> str:
-    """The text with a fingerprint of each named file added to that file's address."""
-    for name in names:
-        if text.count(f'{name}"') != 1:
-            raise ValueError(f"expected exactly one link to {name}")
-        fingerprint = hashlib.sha256((folder / name).read_bytes()).hexdigest()[:10]
-        text = text.replace(f'{name}"', f'{name}?v={fingerprint}"')
-    return text
+# A script or style named in src="", href="", from "" or import("").
+LINK = re.compile(r'((?:src=|href=|from |import |import\()")([\w./-]+\.(?:js|css))"')
+
+
+def add_versions(name: str, folder: Path, done: dict[str, str | None]) -> str:
+    """Adds a fingerprint to each script and style address in a file, and in the files it leads to.
+
+    Returns the file's own fingerprint. The files it leads to are finished first, so a change in one of them also
+    changes the address of every file on the way to it. Libraries in vendor are left as they are.
+    """
+    if name in done:
+        if done[name] is None:
+            raise ValueError(f"{name} leads back to itself")
+        return done[name]
+    done[name] = None
+    path = folder / name
+    if not name.startswith("vendor/"):
+
+        def with_version(match: re.Match) -> str:
+            target = posixpath.normpath(posixpath.join(posixpath.dirname(name), match[2]))
+            return f'{match[1]}{match[2]}?v={add_versions(target, folder, done)}"'
+
+        text = LINK.sub(with_version, path.read_text(encoding="utf-8"))
+        path.write_text(text, encoding="utf-8", newline="\n")
+    done[name] = hashlib.sha256(path.read_bytes()).hexdigest()[:10]
+    return done[name]
 
 
 def build(source: Path, out: Path, lookback: int, similar_days: int) -> None:
     latest = json.loads((source / "data" / "latest.json").read_text(encoding="utf-8"))
     add_meters(latest, meter.read_history(source / "data" / meter.HISTORY_FILE), lookback, similar_days)
-    page = (source / "index.html").read_text(encoding="utf-8")
-    if page.count(MARKER) != 1:
+    if (source / "index.html").read_text(encoding="utf-8").count(MARKER) != 1:
         raise ValueError(f"index.html must contain {MARKER} exactly once")
     shutil.copytree(source, out, dirs_exist_ok=True)
-    # The script comes first: its own version then changes whenever logic.js does.
-    script = versioned((source / "app.js").read_text(encoding="utf-8"), out, "logic.js")
-    (out / "app.js").write_text(script, encoding="utf-8", newline="\n")
-    page = versioned(page, out, "style.css", "vendor/chart.umd.min.js", "app.js")
+    add_versions("index.html", out, {})
+    page = (out / "index.html").read_text(encoding="utf-8")
     for name, text in (
         ("data/latest.json", json.dumps(latest, separators=(",", ":"), allow_nan=False)),
         ("latest.json", as_json(latest)),
