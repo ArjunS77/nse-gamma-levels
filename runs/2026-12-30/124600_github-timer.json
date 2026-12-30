@@ -11,9 +11,9 @@
    "problem": null
   },
   "BANKNIFTY": {
-   "status": "ok",
+   "status": "partial",
    "chain_time": "2026-12-30T12:45:19+05:30",
-   "problem": null
+   "problem": "1 of 6 expiries. NSE's reply had no spot price or timestamp"
   }
  }
 }

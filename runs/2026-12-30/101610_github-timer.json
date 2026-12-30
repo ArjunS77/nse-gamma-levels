@@ -6,14 +6,14 @@
  "ok": true,
  "indices": {
   "NIFTY": {
-   "status": "ok",
+   "status": "partial",
    "chain_time": "2026-12-30T10:14:59+05:30",
-   "problem": null
+   "problem": "1 of 18 expiries. NSE's reply had no spot price or timestamp"
   },
   "BANKNIFTY": {
-   "status": "ok",
+   "status": "partial",
    "chain_time": "2026-12-30T10:15:09+05:30",
-   "problem": null
+   "problem": "1 of 6 expiries. NSE's reply had no spot price or timestamp"
   }
  }
 }
