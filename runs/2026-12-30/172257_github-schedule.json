@@ -1,0 +1,19 @@
+{
+ "slot": "15:45",
+ "source": "github-schedule",
+ "started": "2026-12-30T17:22:57+05:30",
+ "finished": "2026-12-30T17:23:31+05:30",
+ "ok": false,
+ "indices": {
+  "NIFTY": {
+   "status": "failed",
+   "chain_time": null,
+   "problem": "https://www.nseindia.com/api/option-chain-contract-info failed after 4 attempts (HTTP 403)"
+  },
+  "BANKNIFTY": {
+   "status": "failed",
+   "chain_time": null,
+   "problem": "https://www.nseindia.com/api/option-chain-contract-info failed after 4 attempts (HTTP 403)"
+  }
+ }
+}
