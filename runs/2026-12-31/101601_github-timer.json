@@ -1,0 +1,19 @@
+{
+ "slot": "10:15",
+ "source": "github-timer",
+ "started": "2026-12-31T10:16:01+05:30",
+ "finished": "2026-12-31T10:16:26+05:30",
+ "ok": true,
+ "indices": {
+  "NIFTY": {
+   "status": "ok",
+   "chain_time": "2026-12-31T10:15:31+05:30",
+   "problem": null
+  },
+  "BANKNIFTY": {
+   "status": "partial",
+   "chain_time": "2026-12-31T10:15:48+05:30",
+   "problem": "5 of 6 expiries. NSE sent no contracts for 28-Dec-2027"
+  }
+ }
+}
